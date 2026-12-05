@@ -311,8 +311,8 @@ export class BookdropFileReviewComponent implements OnInit {
       const form = cachedfUi.metadataForm;
       if (!fetched || cachedfUi.file.metadataMatchRejected) return;
       for (const key of Object.keys(fetched)) {
-        if (!this.includeCoversOnCopy && key === 'thumbnailUrl') continue;
         const value = fetched[key as keyof typeof fetched];
+        if (key === 'thumbnailUrl' && (!this.includeCoversOnCopy || typeof value !== 'string' || !value.trim())) continue;
         if (value != null) {
           form.get(key)?.setValue(value);
           cachedfUi.copiedFields[key] = true;

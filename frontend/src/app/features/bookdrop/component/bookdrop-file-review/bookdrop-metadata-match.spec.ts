@@ -4,9 +4,9 @@ import {FormControl, FormGroup} from '@angular/forms';
 import {ActivatedRoute} from '@angular/router';
 import {TranslocoService} from '@jsverse/transloco';
 import {ConfirmationService, MessageService} from '@openng/optimus-ui/api';
-import {afterEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {BookdropFileReviewComponent, BookdropFileUI} from './bookdrop-file-review.component';
-import {BookdropService, BookdropFileStatus} from '../../service/bookdrop.service';
+import {BookdropFile, BookdropService, BookdropFileStatus} from '../../service/bookdrop.service';
 import {BookdropFileService} from '../../service/bookdrop-file.service';
 import {LibraryService} from '../../../book/service/library.service';
 import {AppSettingsService} from '../../../../shared/service/app-settings.service';
@@ -16,7 +16,7 @@ import {UrlHelperService} from '../../../../shared/service/url-helper.service';
 import {MetadataProviderFieldsService} from '../../../../shared/metadata';
 
 afterEach(() => TestBed.resetTestingModule());
-it('bulk copy skips a rejected match even if stale fetched data is still present in the client', () => {
+beforeEach(() => {
   TestBed.configureTestingModule({providers:[
     {provide:ChangeDetectorRef,useValue:{markForCheck:vi.fn()}},
     {provide:DestroyRef,useValue:{onDestroy:vi.fn()}},
@@ -28,6 +28,9 @@ it('bulk copy skips a rejected match even if stale fetched data is still present
     {provide:ActivatedRoute,useValue:{}},{provide:ConfirmationService,useValue:{}},{provide:MessageService,useValue:{}},
     {provide:TranslocoService,useValue:{translate:(key:string)=>key}},
   ]});
+});
+
+it('bulk copy skips a rejected match even if stale fetched data is still present in the client', () => {
   const component=TestBed.runInInjectionContext(()=>new BookdropFileReviewComponent());
   const row=(id:number,rejected:boolean):BookdropFileUI=>({
     file:{id,fileName:'Elle Scott - Ever Fallen.epub',filePath:'/bookdrop/book.epub',fileSize:1024,showDetails:false,
@@ -44,4 +47,34 @@ it('bulk copy skips a rejected match even if stale fetched data is still present
   expect(component.copiedFlags[1]).toBeUndefined();
   expect(accepted.metadataForm.get('description')?.value).toBe('Fetched description');
   expect(component.copiedFlags[2]).toBe(true);
+});
+
+
+it.each([
+  {fetchedCover: {}, includeCovers: true, expected: '/api/v1/media/bookdrop/1/cover', copied: undefined},
+  {fetchedCover: {thumbnailUrl: null}, includeCovers: true, expected: '/api/v1/media/bookdrop/1/cover', copied: undefined},
+  {fetchedCover: {thumbnailUrl: ''}, includeCovers: true, expected: '/api/v1/media/bookdrop/1/cover', copied: undefined},
+  {fetchedCover: {thumbnailUrl: '  '}, includeCovers: true, expected: '/api/v1/media/bookdrop/1/cover', copied: undefined},
+  {fetchedCover: {thumbnailUrl: 'https://covers.example/new.jpg'}, includeCovers: false, expected: '/api/v1/media/bookdrop/1/cover', copied: undefined},
+  {fetchedCover: {thumbnailUrl: 'https://covers.example/new.jpg'}, includeCovers: true, expected: 'https://covers.example/new.jpg', copied: true},
+])('applies text metadata and changes the cover only when provided and selected ($fetchedCover, $includeCovers)', ({fetchedCover, includeCovers, expected, copied}) => {
+  const component = TestBed.runInInjectionContext(() => new BookdropFileReviewComponent());
+  const row: BookdropFileUI = {
+    file: {id: 1, fileName: 'book.epub', filePath: '/incoming/book.epub', fileSize: 1024, showDetails: false,
+      createdAt: 'now', updatedAt: 'now', status: BookdropFileStatus.ACCEPTED,
+      fetchedMetadata: {bookId: 1, title: 'Fetched title', ...fetchedCover} as BookdropFile['fetchedMetadata']},
+    metadataForm: new FormGroup({
+      title: new FormControl('Original title'),
+      thumbnailUrl: new FormControl('/api/v1/media/bookdrop/1/cover'),
+    }),
+    selected: true, showDetails: false, copiedFields: {}, savedFields: {}, selectedLibraryId: null, selectedPathId: null, availablePaths: [],
+  };
+  component.fileUiCache = {1: row};
+  component.includeCoversOnCopy = includeCovers;
+
+  component.copyMetadata();
+
+  expect(row.metadataForm.get('title')?.value).toBe('Fetched title');
+  expect(row.metadataForm.get('thumbnailUrl')?.value).toBe(expected);
+  expect(row.copiedFields['thumbnailUrl']).toBe(copied);
 });
