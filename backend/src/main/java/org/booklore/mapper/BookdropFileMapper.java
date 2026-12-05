@@ -7,6 +7,7 @@ import org.mapstruct.Mapper;
 import org.mapstruct.AfterMapping;
 import org.mapstruct.MappingTarget;
 import org.booklore.service.metadata.MetadataIdentityMatcher;
+import org.booklore.util.GoogleBooksCover;
 import org.mapstruct.Mapping;
 import org.mapstruct.Named;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +30,10 @@ public abstract class BookdropFileMapper {
     protected void validateCachedMatch(BookdropFileEntity entity, @MappingTarget BookdropFile result) {
         if (entity.getFetchedMetadata() == null || entity.getFetchedMetadata().isBlank()) return;
         BookMetadata fetched = result.getFetchedMetadata();
-        if (fetched != null && MetadataIdentityMatcher.matches(result.getOriginalMetadata(), fetched)) return;
+        if (fetched != null && MetadataIdentityMatcher.matches(result.getOriginalMetadata(), fetched)) {
+            fetched.setThumbnailUrl(GoogleBooksCover.useThumbnailForLegacyUrl(fetched.getThumbnailUrl()));
+            return;
+        }
         result.setMetadataMatchRejected(true);
         result.setMetadataMatchMessage(fetched == null
                 ? "Stored fetched metadata could not be verified. Original file metadata will be used."

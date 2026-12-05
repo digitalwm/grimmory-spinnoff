@@ -35,6 +35,7 @@ import org.booklore.service.metadata.MetadataRefreshService;
 import org.booklore.service.metadata.MetadataIdentityMatcher;
 import org.booklore.service.monitoring.MonitoringRegistrationService;
 import org.booklore.util.FileUtils;
+import org.booklore.util.GoogleBooksCover;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -423,6 +424,9 @@ public class BookDropService {
             log.debug("Processing fileId={}, fileName={} with default metadata, libraryId={}, pathId={}", fileEntity.getId(), fileEntity.getFileName(), libraryId, pathId);
         }
 
+        if (metadata != null) {
+            metadata.setThumbnailUrl(GoogleBooksCover.useThumbnailForLegacyUrl(metadata.getThumbnailUrl()));
+        }
         return new FileProcessingContext(libraryId, pathId, metadata);
     }
 

@@ -285,12 +285,14 @@ public class FileService {
 
     public BufferedImage downloadImageFromUrl(String imageUrl) throws IOException {
         try {
-            return readImage(
-                    restClient.get()
-                            .uri(imageUrl)
-                            .retrieve()
-                            .body(byte[].class)
-            );
+            byte[] imageBytes = restClient.get()
+                    .uri(imageUrl)
+                    .retrieve()
+                    .body(byte[].class);
+            if (GoogleBooksCover.isMissingImage(imageUrl, imageBytes)) {
+                throw new IOException("Google Books returned its missing-cover placeholder");
+            }
+            return readImage(imageBytes);
         } catch (Exception e) {
             log.warn("Failed to download image from {}: {}", imageUrl, e.getMessage());
             if (e instanceof IOException ioException) {
