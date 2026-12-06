@@ -560,6 +560,8 @@ class BookDropServiceTest {
 
     @Test
     void finalizeImport_WhenEpubWriteFails_ShouldPreserveSourceFileInBookdrop() throws Exception {
+        when(transactionManager.getTransaction(any())).thenAnswer(invocation ->
+                new org.springframework.transaction.support.SimpleTransactionStatus());
         Path sourceFile = tempDir.resolve("metadata-failure-test-book.epub");
         byte[] original = {1, 2, 3};
         Files.write(sourceFile, original);
