@@ -150,6 +150,9 @@ public class BookMetadataUpdater {
                     primaryFile.setCurrentHash(newHash);
                     bookRepository.save(bookEntity);
                 } catch (Exception e) {
+                    if (bookType == BookFileType.EPUB && context.isFailOnEpubWriteError()) {
+                        throw new IllegalStateException("Could not save changes inside the EPUB.", e);
+                    }
                     log.warn("Failed to write metadata for book ID {}: {}", bookId, e.getMessage());
                 }
             });

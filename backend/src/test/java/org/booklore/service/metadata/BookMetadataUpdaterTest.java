@@ -18,6 +18,7 @@ import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.file.FileMoveService;
 import org.booklore.service.metadata.sidecar.SidecarMetadataWriter;
 import org.booklore.service.metadata.writer.MetadataWriterFactory;
+import org.booklore.service.metadata.writer.MetadataWriter;
 import org.booklore.util.FileService;
 import org.booklore.util.MetadataChangeDetector;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +34,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import java.nio.file.Files;
@@ -1846,6 +1848,32 @@ class BookMetadataUpdaterTest {
                 throw new RuntimeException(e);
             }
         }
+    }
+
+    @Test
+    void bookDropContextReportsEpubWriteFailureInsteadOfMarkingFileUpdated() {
+        bookEntity.setLibraryPath(LibraryPathEntity.builder().path("/books").build());
+        bookEntity.setBookFiles(Set.of(BookFileEntity.builder()
+                .bookType(BookFileType.EPUB).fileName("book.epub").fileSubPath("").isBookFormat(true).build()));
+        MetadataUpdateContext context = buildContext(BookMetadata.builder().title("Changed title").build(),
+                MetadataReplaceMode.REPLACE_WHEN_PROVIDED);
+        context.setFailOnEpubWriteError(true);
+        var settings = MetadataPersistenceSettings.builder()
+                .saveToOriginalFile(MetadataPersistenceSettings.SaveToOriginalFile.builder()
+                        .epub(MetadataPersistenceSettings.FormatSettings.builder().enabled(true).build()).build()).build();
+        when(appSettingService.getAppSettings()).thenReturn(
+                AppSettings.builder().metadataPersistenceSettings(settings).build());
+        MetadataWriter writer = mock(MetadataWriter.class);
+        when(metadataWriterFactory.getWriter(BookFileType.EPUB)).thenReturn(Optional.of(writer));
+        doThrow(new IllegalStateException("Simulated storage error")).when(writer).saveMetadataToFile(any(), any(), any());
+        try (MockedStatic<MetadataChangeDetector> mcd = mockStatic(MetadataChangeDetector.class)) {
+            mcd.when(() -> MetadataChangeDetector.isDifferent(any(), any(), any())).thenReturn(true);
+            mcd.when(() -> MetadataChangeDetector.hasValueChanges(any(), any(), any())).thenReturn(true);
+            mcd.when(() -> MetadataChangeDetector.hasValueChangesForFileWrite(any(), any(), any())).thenReturn(true);
+            assertThatThrownBy(() -> updater.setBookMetadata(context))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("Could not save changes inside the EPUB.");
+        }
+        assertThat(bookEntity.getMetadataForWriteUpdatedAt()).isNull();
     }
 
     @Nested
