@@ -1954,7 +1954,7 @@
       "savingMessage": "Dateien werden organisiert und in die zugewiesenen Bibliotheken verschoben. Bitte warten...",
       "importMetadata": "Metadaten importieren",
       "retryMetadata": "Metadatensuche wiederholen",
-      "retryMetadataTooltip": "Google Books erneut nach ausgewählten Dateien auf dieser Seite ohne Treffer durchsuchen. Es wird nichts übernommen oder importiert.",
+      "retryMetadataTooltip": "Ausgewählte Dateien ohne Treffer auf dieser Seite erneut suchen. Nutzt Google Books und, falls verfügbar, Open Library. Übernimmt oder importiert nichts.",
       "retryDone": "Metadatensuche abgeschlossen",
       "retryStopped": "Suche gestoppt: Anbieter nicht verfügbar, fehlgeschlagen oder beschäftigt",
       "retryResult": "{{checked}} von {{total}} geprüft: {{matches}} Treffer, {{noMatch}} ohne Ergebnis, {{rejected}} abgelehnt, {{weak}} ohne ausreichende Titel- oder Autorendaten, {{skipped}} übersprungen.",

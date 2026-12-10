@@ -20,7 +20,8 @@ class BookdropMetadataRetryServiceTest {
     private final ObjectMapper json = new ObjectMapper();
     private final BookdropFileRepository rows = mock(BookdropFileRepository.class);
     private final GoogleParser google = mock(GoogleParser.class);
-    private final BookdropMetadataRetryService service = new BookdropMetadataRetryService(rows, json, google);
+    private final BookdropOpenLibraryLookup open = mock(BookdropOpenLibraryLookup.class);
+    private final BookdropMetadataRetryService service = new BookdropMetadataRetryService(rows, json, google, open);
 
     private BookMetadata book(String title, String author, String isbn) {
         return BookMetadata.builder().title(title).authors(List.of(author)).isbn13(isbn).build();
@@ -47,6 +48,7 @@ class BookdropMetadataRetryServiceTest {
         when(rows.cacheRetryCandidate(1L, PENDING_REVIEW, original, json.writeValueAsString(candidate))).thenReturn(1);
         assertThat(service.retry(1L)).isEqualTo(MATCHED);
         verify(rows).cacheRetryCandidate(1L, PENDING_REVIEW, original, json.writeValueAsString(candidate));
+        verify(open, never()).lookup(any(), any(), any());
     }
 
     @Test
@@ -84,6 +86,40 @@ class BookdropMetadataRetryServiceTest {
         when(google.retryBookdrop("Dune", "Frank Herbert", null)).thenReturn(List.of(book("Dune", "Frank Herbert", null)));
         assertThat(service.retry(1L)).isEqualTo(CHANGED);
         verify(rows).cacheRetryCandidate(eq(1L), eq(PENDING_REVIEW), anyString(), anyString());
+    }
+
+    @Test
+    void triesOpenLibraryWhenGoogleThrottlesWithoutReplacingTheOriginal() {
+        var original = source(book("Dune", "Frank Herbert", "9780441172719"), null);
+        var candidate = book("Dune", "Frank Herbert", "9780441172719");
+        when(google.retryBookdrop("Dune", "Frank Herbert", "9780441172719")).thenThrow(new IllegalStateException("cooldown"));
+        when(open.isEnabled()).thenReturn(true);
+        when(open.lookup("Dune", "Frank Herbert", "9780441172719")).thenReturn(List.of(candidate));
+        when(rows.cacheRetryCandidate(1L, PENDING_REVIEW, original, json.writeValueAsString(candidate))).thenReturn(1);
+        assertThat(service.retry(1L)).isEqualTo(MATCHED);
+        verify(rows).cacheRetryCandidate(1L, PENDING_REVIEW, original, json.writeValueAsString(candidate));
+    }
+
+    @Test
+    void rejectsWrongEditionAndWrongAuthorFromFallback() {
+        source(book("Dune", "Frank Herbert", "9780441172719"), null);
+        when(open.isEnabled()).thenReturn(true);
+        when(open.lookup("Dune", "Frank Herbert", "9780441172719")).thenReturn(List.of(
+                book("Dune", "Frank Herbert", "9780593099322"),
+                book("Dune", "Other Author", "9780441172719")));
+        assertThat(service.retry(1L)).isEqualTo(REJECTED);
+        neverWrites();
+    }
+
+    @Test
+    void openLibraryCanBeUsedWhenGoogleIsDisabled() {
+        source(book("Dune", "Frank Herbert", null), null);
+        when(google.isEnabled()).thenReturn(false);
+        when(open.isEnabled()).thenReturn(true);
+        when(open.lookup("Dune", "Frank Herbert", null)).thenReturn(List.of());
+        assertThat(service.retry(1L)).isEqualTo(NO_MATCH);
+        verify(google, never()).retryBookdrop(any(), any(), any());
+        neverWrites();
     }
 
     private void neverWrites() {

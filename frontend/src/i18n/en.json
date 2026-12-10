@@ -1974,7 +1974,7 @@
       },
       "importMetadata": "Import Metadata",
       "retryMetadata": "Retry metadata lookup",
-      "retryMetadataTooltip": "Search Google Books again for the selected unmatched rows on this page. Does not apply or import anything.",
+      "retryMetadataTooltip": "Retry the selected unmatched rows on this page. Uses Google Books, then Open Library when available. Does not apply or import anything.",
       "retryDone": "Metadata lookup finished",
       "retryStopped": "Lookup stopped: provider unavailable, failed, or busy",
       "retryResult": "Checked {{checked}} of {{total}}: {{matches}} matched, {{noMatch}} no results, {{rejected}} rejected, {{weak}} insufficient title or author, {{skipped}} skipped.",

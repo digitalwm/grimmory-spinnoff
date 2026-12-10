@@ -9,6 +9,8 @@ import org.booklore.service.metadata.parser.GoogleParser;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.Set;
 import java.util.Locale;
@@ -28,6 +30,7 @@ public class BookdropMetadataRetryService {
     private final BookdropFileRepository repository;
     private final ObjectMapper objectMapper;
     private final GoogleParser google;
+    private final BookdropOpenLibraryLookup openLibrary;
     private final Semaphore oneLookup = new Semaphore(1);
 
     // Keep provider I/O outside of any database transaction. Never write the original metadata or open the file.
@@ -42,31 +45,53 @@ public class BookdropMetadataRetryService {
         if (original == null || !usable(original.getTitle()) || original.getAuthors() == null) return Result.INSUFFICIENT_IDENTITY;
         String author = original.getAuthors().stream().filter(BookdropMetadataRetryService::usable).findFirst().orElse(null);
         if (author == null) return Result.INSUFFICIENT_IDENTITY;
-        if (!google.isEnabled()) return Result.PROVIDER_UNAVAILABLE;
+        if (!google.isEnabled() && !openLibrary.isEnabled()) return Result.PROVIDER_UNAVAILABLE;
         if (!oneLookup.tryAcquire()) return Result.BUSY;
 
         try {
             var isbn = normalize(original.getIsbn13());
             if (isbn == null) isbn = normalize(original.getIsbn10());
-            java.util.List<BookMetadata> candidates;
-            try {
-                candidates = google.retryBookdrop(original.getTitle(), author, isbn);
-            } catch (RuntimeException e) {
-                log.warn("BookDrop retry: Google Books request failed for row {} ({})", id, e.getClass().getSimpleName());
-                return Result.PROVIDER_ERROR;
+            Optional<BookMetadata> match = Optional.empty();
+            boolean rejected = false;
+            boolean providerFailed = false;
+            if (google.isEnabled()) {
+                try {
+                    var candidates = google.retryBookdrop(original.getTitle(), author, isbn);
+                    rejected = !candidates.isEmpty();
+                    match = accepted(original, candidates);
+                } catch (RuntimeException e) {
+                    providerFailed = true;
+                    log.warn("BookDrop retry: Google Books request failed for row {} ({})", id, e.getClass().getSimpleName());
+                }
             }
-            if (candidates.isEmpty()) return Result.NO_MATCH;
-            var match = candidates.stream().filter(Objects::nonNull)
-                    .filter(candidate -> MetadataIdentityMatcher.matches(original, candidate))
-                    .filter(candidate -> !conflicts(original.getIsbn10(), candidate.getIsbn10()))
-                    .filter(candidate -> !conflicts(original.getIsbn13(), candidate.getIsbn13()))
-                    .findFirst();
-            if (match.isEmpty()) return Result.REJECTED;
+            if (match.isEmpty() && openLibrary.isEnabled()) {
+                try {
+                    var candidates = openLibrary.lookup(original.getTitle(), author, isbn);
+                    rejected |= !candidates.isEmpty();
+                    match = accepted(original, candidates);
+                    providerFailed = false;
+                } catch (RuntimeException e) {
+                    providerFailed = true;
+                    log.warn("BookDrop retry: Open Library request failed for row {} ({})", id, e.getClass().getSimpleName());
+                }
+            }
+            if (match.isEmpty()) {
+                if (providerFailed) return Result.PROVIDER_ERROR;
+                return rejected ? Result.REJECTED : Result.NO_MATCH;
+            }
             return repository.cacheRetryCandidate(id, PENDING_REVIEW, json, objectMapper.writeValueAsString(match.get())) == 1
                     ? Result.MATCHED : Result.CHANGED;
         } finally {
             oneLookup.release();
         }
+    }
+
+    private static Optional<BookMetadata> accepted(BookMetadata original, List<BookMetadata> candidates) {
+        return candidates.stream().filter(Objects::nonNull)
+                .filter(candidate -> MetadataIdentityMatcher.matches(original, candidate))
+                .filter(candidate -> !conflicts(original.getIsbn10(), candidate.getIsbn10()))
+                .filter(candidate -> !conflicts(original.getIsbn13(), candidate.getIsbn13()))
+                .findFirst();
     }
 
     private static boolean usable(String value) {
