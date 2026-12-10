@@ -147,11 +147,25 @@ public class GoogleParser implements BookParser {
         return fetchFromApi(term);
     }
 
+    /** Explicit BookDrop retry: report provider failures instead of returning an empty match list. */
+    public List<BookMetadata> retryBookdrop(String title, String author, String isbn) {
+        if (isbn != null) {
+            var results = fetchFromApi("isbn:" + ParserUtils.cleanIsbn(isbn), true, true);
+            if (!results.isEmpty()) return results;
+        }
+        var results = fetchFromApi(buildSearchTerm(title, author), false, true);
+        return results.isEmpty() ? fetchFromApi(buildSearchTerm(title, null), false, true) : results;
+    }
+
     private List<BookMetadata> fetchFromApi(String query) {
         return fetchFromApi(query, false);
     }
 
     private List<BookMetadata> fetchFromApi(String query, boolean isIsbnSearch) {
+        return fetchFromApi(query, isIsbnSearch, false);
+    }
+
+    private List<BookMetadata> fetchFromApi(String query, boolean isIsbnSearch, boolean reportFailure) {
         var googleSettings = getSettings();
         String apiKey = googleSettings.map(MetadataProviderSettings.Google::getApiKey).orElse(null);
 
@@ -178,17 +192,23 @@ public class GoogleParser implements BookParser {
                 requestBuilder.setHeader(HEADER_API_KEY, apiKey);
             }
 
+            if (reportFailure) requestBuilder.timeout(java.time.Duration.ofSeconds(12));
             HttpRequest request = requestBuilder.build();
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
+            if (reportFailure && response.statusCode() != 200) {
+                throw new IllegalStateException("Google Books HTTP " + response.statusCode());
+            }
             return handleApiResponse(response);
         } catch (IOException e) {
+            if (reportFailure) throw new IllegalStateException("Google Books request failed", e);
             log.error("IO error while fetching metadata from Google Books API: {}", e.getMessage());
             return List.of();
         } catch (InterruptedException e) {
             log.error("Request to Google Books API was interrupted");
             Thread.currentThread().interrupt();
+            if (reportFailure) throw new IllegalStateException("Google Books request interrupted", e);
             return List.of();
         }
     }

@@ -9,6 +9,9 @@ export enum BookdropFileStatus {
   REJECTED = 'REJECTED',
 }
 
+export type MetadataRetryResult = 'MATCHED' | 'ALREADY_MATCHED' | 'INSUFFICIENT_IDENTITY' |
+  'NO_MATCH' | 'REJECTED' | 'PROVIDER_UNAVAILABLE' | 'PROVIDER_ERROR' | 'BUSY' | 'CHANGED';
+
 export interface BookdropFinalizePayload {
   progressId?: string;
   selectAll?: boolean;
@@ -119,6 +122,10 @@ export class BookdropService {
 
   getPendingFiles(page: number = 0, size: number = 50): Observable<Page<BookdropFile>> {
     return this.http.get<Page<BookdropFile>>(`${this.url}/files?status=pending&page=${page}&size=${size}`);
+  }
+
+  retryMetadata(id: number): Observable<MetadataRetryResult> {
+    return this.http.post<MetadataRetryResult>(`${this.url}/files/${id}/retry-metadata`, null);
   }
 
   finalizeImport(payload: BookdropFinalizePayload): Observable<BookdropFinalizeResult> {

@@ -1973,6 +1973,11 @@
         "keepOpen": "Deleting selected files and cleaning up empty folders."
       },
       "importMetadata": "Import Metadata",
+      "retryMetadata": "Retry metadata lookup",
+      "retryMetadataTooltip": "Search Google Books again for the selected unmatched rows on this page. Does not apply or import anything.",
+      "retryDone": "Metadata lookup finished",
+      "retryStopped": "Lookup stopped: provider unavailable, failed, or busy",
+      "retryResult": "Checked {{checked}} of {{total}}: {{matches}} matched, {{noMatch}} no results, {{rejected}} rejected, {{weak}} insufficient title or author, {{skipped}} skipped.",
       "importMetadataTooltip": "Import fetched metadata for selected files",
       "includeCoversTooltip": "Include book covers when importing fetched metadata",
       "bulkEdit": "Bulk Edit",
