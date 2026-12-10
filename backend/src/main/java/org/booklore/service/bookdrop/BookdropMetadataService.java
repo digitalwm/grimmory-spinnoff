@@ -1,6 +1,6 @@
 package org.booklore.service.bookdrop;
 
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.booklore.exception.ApiError;
 import org.booklore.model.dto.Book;
@@ -34,7 +34,7 @@ import static org.booklore.model.entity.BookdropFileEntity.Status.PENDING_REVIEW
 import static org.booklore.util.FileService.truncate;
 
 @Slf4j
-@AllArgsConstructor
+@RequiredArgsConstructor
 @Service
 public class BookdropMetadataService {
 
@@ -44,6 +44,10 @@ public class BookdropMetadataService {
     private final MetadataExtractorFactory metadataExtractorFactory;
     private final MetadataRefreshService metadataRefreshService;
     private final FileService fileService;
+
+    // Operations can temporarily exclude unhealthy providers here without changing library-wide settings.
+    @org.springframework.beans.factory.annotation.Value("${bookdrop.metadata.excluded-providers:}")
+    private String excludedProviders = "";
 
     @Transactional
     public BookdropFileEntity attachInitialMetadata(Long bookdropFileId) throws JacksonException {
@@ -81,7 +85,10 @@ public class BookdropMetadataService {
             return bookdropFileRepository.save(entity);
         }
 
-        List<MetadataProvider> providers = metadataRefreshService.prepareProviders(refreshOptions);
+        var disabled = java.util.Arrays.stream(excludedProviders.split(","))
+                .map(p -> p.strip().toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
+        List<MetadataProvider> providers = metadataRefreshService.prepareProviders(refreshOptions).stream()
+                .filter(p -> !disabled.contains(p.name().toLowerCase(java.util.Locale.ROOT))).toList();
         Book book = Book.builder()
                 .metadata(initial)
                 .build();

@@ -52,6 +52,7 @@ public class GoogleParser implements BookParser {
     private final HttpClient httpClient;
     private static final String GOOGLE_BOOKS_API_URL = "https://www.googleapis.com/books/v1/volumes";
     private final AtomicLong lastRequestTime = new AtomicLong(0);
+    private final AtomicLong rateLimitedUntil = new AtomicLong(0);
 
     public GoogleParser(ObjectMapper objectMapper, AppSettingService appSettingService, HttpClient httpClient) {
         this.objectMapper = objectMapper;
@@ -170,7 +171,9 @@ public class GoogleParser implements BookParser {
         String apiKey = googleSettings.map(MetadataProviderSettings.Google::getApiKey).orElse(null);
 
         try {
+            if (googleCoolingDown(reportFailure)) return List.of();
             waitForRateLimit();
+            if (googleCoolingDown(reportFailure)) return List.of();
 
             // Use smaller maxResults for ISBN searches (typically return 1-3 results)
             // Use larger maxResults for title/author searches to find best match
@@ -197,6 +200,13 @@ public class GoogleParser implements BookParser {
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
+            if (response.statusCode() == 429) {
+                long seconds = response.headers().firstValue("Retry-After").map(GoogleParser::retryAfterSeconds).orElse(1800L);
+                rateLimitedUntil.accumulateAndGet(System.currentTimeMillis() + seconds * 1000, Math::max);
+                log.warn("Google Books is rate-limited; pausing requests for {} seconds", seconds);
+                if (reportFailure) throw new IllegalStateException("Google Books HTTP 429");
+                return List.of();
+            }
             if (reportFailure && response.statusCode() != 200) {
                 throw new IllegalStateException("Google Books HTTP " + response.statusCode());
             }
@@ -210,6 +220,26 @@ public class GoogleParser implements BookParser {
             Thread.currentThread().interrupt();
             if (reportFailure) throw new IllegalStateException("Google Books request interrupted", e);
             return List.of();
+        }
+    }
+
+    private boolean googleCoolingDown(boolean reportFailure) {
+        if (System.currentTimeMillis() >= rateLimitedUntil.get()) return false;
+        if (reportFailure) throw new IllegalStateException("Google Books rate-limit cooldown");
+        return true;
+    }
+
+    private static long retryAfterSeconds(String value) {
+        try {
+            return Math.max(60, Math.min(7 * 86400, Long.parseLong(value.trim())));
+        } catch (NumberFormatException ignored) {
+            try {
+                long seconds = java.time.Duration.between(java.time.Instant.now(),
+                        java.time.ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()).toSeconds();
+                return Math.max(60, Math.min(7 * 86400, seconds));
+            } catch (DateTimeParseException invalid) {
+                return 1800;
+            }
         }
     }
 
