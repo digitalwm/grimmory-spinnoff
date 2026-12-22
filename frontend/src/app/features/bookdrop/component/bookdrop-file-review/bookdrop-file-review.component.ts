@@ -1,11 +1,11 @@
 import {ChangeDetectorRef, Component, DestroyRef, inject, OnInit, QueryList, signal, ViewChildren} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
-import {startWith, take, tap, exhaustMap, takeWhile, catchError} from 'rxjs/operators';
-import {timer, of} from 'rxjs';
+import {startWith, take, tap, exhaustMap, takeWhile, catchError, concatMap, finalize} from 'rxjs/operators';
+import {timer, of, from} from 'rxjs';
 import {Subscription} from 'rxjs';
 import {PageTitleService} from "../../../../shared/service/page-title.service";
 
-import {BookdropFile, BookdropFinalizePayload, BookdropFinalizeResult, BookdropFinalizeProgress, BookdropService, FileExtractionResult, BulkEditRequest as BackendBulkEditRequest, BulkEditResult as BackendBulkEditResult} from '../../service/bookdrop.service';
+import {BookdropFile, MetadataRetryResult, BookdropFinalizePayload, BookdropFinalizeResult, BookdropFinalizeProgress, BookdropService, FileExtractionResult, BulkEditRequest as BackendBulkEditRequest, BulkEditResult as BackendBulkEditResult} from '../../service/bookdrop.service';
 import {BookdropFileService} from '../../service/bookdrop-file.service';
 import {LibraryService} from '../../../book/service/library.service';
 import {Library} from '../../../book/model/library.model';
@@ -300,6 +300,50 @@ export class BookdropFileReviewComponent implements OnInit {
       cachedfUi.selectedLibraryId = this.defaultLibraryId;
       cachedfUi.availablePaths = selectedPaths.map(path => ({id: String(path.id), name: path.path}));
       cachedfUi.selectedPathId = this.defaultPathId ?? null;
+    });
+  }
+
+  readonly retryProgress = signal('');
+  readonly retryingMetadata = signal(false);
+
+  get canRetryMetadata(): boolean {
+    return !this.retryingMetadata() && !this.selectAllAcrossPages &&
+      this.bookdropFileUis.some(row => row.selected && !row.file.fetchedMetadata);
+  }
+
+  retrySelectedMetadata(): void {
+    if (!this.canRetryMetadata) return;
+    const ids = this.bookdropFileUis.filter(row => row.selected && !row.file.fetchedMetadata).map(row => row.file.id);
+    const counts: Partial<Record<MetadataRetryResult, number>> = {};
+    let checked = 0;
+    this.retryingMetadata.set(true);
+    this.retryProgress.set(`0/${ids.length}`);
+    from(ids).pipe(
+      concatMap(id => this.bookdropService.retryMetadata(id).pipe(catchError(() => of('PROVIDER_ERROR' as const)))),
+      takeWhile(result => !['PROVIDER_ERROR', 'PROVIDER_UNAVAILABLE', 'BUSY'].includes(result), true),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.retryingMetadata.set(false)),
+    ).subscribe({
+      next: result => {
+        counts[result] = (counts[result] ?? 0) + 1;
+        this.retryProgress.set(`${++checked}/${ids.length}`);
+      },
+      complete: () => {
+        if (this.destroyRef.destroyed) return;
+        const stopped = checked < ids.length || counts.PROVIDER_ERROR || counts.PROVIDER_UNAVAILABLE || counts.BUSY;
+        const key = 'bookdrop.fileReview.';
+        const detail = this.t.translate(key + 'retryResult', {
+          checked, total: ids.length, matches: counts.MATCHED ?? 0, noMatch: counts.NO_MATCH ?? 0,
+          rejected: counts.REJECTED ?? 0, weak: counts.INSUFFICIENT_IDENTITY ?? 0,
+          skipped: (counts.ALREADY_MATCHED ?? 0) + (counts.CHANGED ?? 0),
+        });
+        this.messageService.add({
+          severity: stopped ? 'warn' : 'info',
+          summary: this.t.translate(key + (stopped ? 'retryStopped' : 'retryDone')),
+          detail, life: 12000,
+        });
+        this.loadPage(this.currentPage);
+      },
     });
   }
 

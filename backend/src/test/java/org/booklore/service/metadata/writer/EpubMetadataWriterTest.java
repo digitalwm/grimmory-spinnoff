@@ -44,6 +44,11 @@ import java.util.zip.ZipOutputStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import java.net.URLDecoder;
@@ -85,6 +90,37 @@ class EpubMetadataWriterTest {
         AuthorEntity author = new AuthorEntity();
         author.setName("Test Author");
         metadata.setAuthors(List.of(author));
+    }
+
+    @Test
+    void failedAtomicReplacementKeepsOriginalForBothWritePaths() throws Exception {
+        File epub = createEpubWithOpf("""
+                <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+                    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                        <dc:title>Original</dc:title>
+                    </metadata>
+                </package>
+                """, "original.epub");
+        Path original = epub.toPath().toRealPath();
+        byte[] before = Files.readAllBytes(original);
+        EpubMetadataWriter failingWriter = spy(writer);
+        doAnswer(call -> {
+            Path staged = call.getArgument(0);
+            assertThat(staged.getParent()).isEqualTo(original.getParent());
+            assertThat(readOpfContent(staged.toFile())).isNotBlank();
+            assertThat(Files.readAllBytes(original)).isEqualTo(before);
+            throw new java.nio.file.AccessDeniedException(original.toString());
+        }).when(failingWriter).moveRebuiltEpub(any(Path.class), eq(original));
+
+        assertThrows(IllegalStateException.class, () ->
+                failingWriter.replaceCoverImageFromBytes(epub, new byte[]{1, 2, 3}));
+        assertThrows(IllegalStateException.class, () ->
+                failingWriter.saveMetadataToFile(epub, metadata, new MetadataClearFlags()));
+        assertThat(Files.readAllBytes(original)).isEqualTo(before);
+        assertThat(readOpfContent(epub)).contains("Original");
+        try (var files = Files.list(tempDir)) {
+            assertThat(files.toList()).containsOnly(epub.toPath());
+        }
     }
 
     @Nested

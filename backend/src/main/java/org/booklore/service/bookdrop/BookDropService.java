@@ -715,6 +715,7 @@ public class BookDropService {
                         .metadata(metadata)
                         .build())
                 .updateThumbnail(metadata.getThumbnailUrl() != null)
+                .failOnEpubWriteError(true)
                 .mergeCategories(false)
                 .replaceMode(MetadataReplaceMode.REPLACE_WHEN_PROVIDED)
                 .mergeMoods(true)

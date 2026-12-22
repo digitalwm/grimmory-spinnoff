@@ -559,9 +559,13 @@ class BookDropServiceTest {
     }
 
     @Test
-    void finalizeImport_WhenMetadataRefreshFails_ShouldPreserveSourceFileInBookdrop() throws Exception {
-        Path sourceFile = tempDir.resolve("metadata-failure-test-book.pdf");
-        Files.createFile(sourceFile);
+    void finalizeImport_WhenEpubWriteFails_ShouldPreserveSourceFileInBookdrop() throws Exception {
+        when(transactionManager.getTransaction(any())).thenAnswer(invocation ->
+                new org.springframework.transaction.support.SimpleTransactionStatus());
+        Path sourceFile = tempDir.resolve("metadata-failure-test-book.epub");
+        byte[] original = {1, 2, 3};
+        Files.write(sourceFile, original);
+        bookdropFileEntity.setFileName(sourceFile.getFileName().toString());
         assertTrue(Files.exists(sourceFile), "Source file should exist");
         bookdropFileEntity.setFilePath(sourceFile.toString());
 
@@ -583,7 +587,7 @@ class BookDropServiceTest {
         when(objectMapper.readValue(anyString(), eq(BookMetadata.class))).thenReturn(new BookMetadata());
         when(fileMovingHelper.getFileNamingPattern(libraryEntity)).thenReturn("{title}");
         when(fileMovingHelper.generateNewFilePath(anyString(), any(), anyString(), anyString()))
-                .thenReturn(targetDir.resolve("moved-book.pdf"));
+                .thenReturn(targetDir.resolve("moved-book.epub"));
 
         BookFileProcessor processor = mock(BookFileProcessor.class);
         when(processorRegistry.getProcessorOrThrow(any())).thenReturn(processor);
@@ -600,7 +604,11 @@ class BookDropServiceTest {
         doNothing().when(bookdropNotificationService).sendBookdropFileSummaryNotification();
         doNothing().when(notificationService).sendMessage(any(), any());
 
-        doThrow(new RuntimeException("Metadata refresh failed")).when(metadataRefreshService).updateBookMetadata(any());
+        doAnswer(invocation -> {
+            org.booklore.model.MetadataUpdateContext context = invocation.getArgument(0);
+            assertTrue(context.isFailOnEpubWriteError());
+            throw new IllegalStateException("Could not save changes inside the EPUB.");
+        }).when(metadataRefreshService).updateBookMetadata(any());
 
         when(appProperties.getPathConfig()).thenReturn(tempDir.toString());
 
@@ -611,8 +619,10 @@ class BookDropServiceTest {
         assertEquals(0, result.getSuccessfullyImported());
         assertEquals(1, result.getFailed());
 
-        assertTrue(Files.exists(sourceFile), "Source file should be preserved on failure");
-        assertFalse(Files.exists(targetDir.resolve("moved-book.pdf")), "Target file should be cleaned up on failure");
+        assertArrayEquals(original, Files.readAllBytes(sourceFile));
+        assertTrue(result.getResults().getFirst().getMessage().contains("Could not save changes inside the EPUB"));
+        verify(bookdropFileRepository, never()).deleteById(1L);
+        assertFalse(Files.exists(targetDir.resolve("moved-book.epub")), "Target file should be cleaned up on failure");
     }
 
     @Test

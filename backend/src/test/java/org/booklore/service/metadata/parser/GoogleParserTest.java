@@ -141,6 +141,24 @@ class GoogleParserTest {
         verify(httpClient, times(3)).send(any(), any());
     }
 
+    @Test
+    void bookdropRetryStopsDuringGoogleRateLimit() throws Exception {
+        HttpResponse<String> reply = mock(HttpResponse.class);
+        when(reply.statusCode()).thenReturn(429);
+        when(reply.headers()).thenReturn(java.net.http.HttpHeaders.of(
+                java.util.Map.of("Retry-After", List.of("240")), (name, value) -> true));
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(reply);
+
+        var first = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> googleParser.retryBookdrop("Dune", "Frank Herbert", null));
+        org.junit.jupiter.api.Assertions.assertTrue(first.getMessage().contains("429"));
+        var second = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> googleParser.retryBookdrop("Dune", "Frank Herbert", null));
+        org.junit.jupiter.api.Assertions.assertTrue(second.getMessage().contains("cooldown"));
+        assertTrue(googleParser.getMetadataListByTerm("Dune").isEmpty());
+        verify(httpClient, times(1)).send(any(), any());
+    }
+
     // Helper to mock single response
     private void mockResponse(String jsonBody) throws IOException, InterruptedException {
         HttpResponse<String> mockResponse = mock(HttpResponse.class);

@@ -12,6 +12,7 @@ import org.booklore.model.dto.response.BookdropFileResult;
 import org.booklore.model.dto.request.BookdropConflictResolutionRequest;
 import org.booklore.model.dto.response.BookdropPatternExtractResult;
 import org.booklore.service.bookdrop.BookDropService;
+import org.booklore.service.bookdrop.BookdropMetadataRetryService;
 import org.booklore.service.bookdrop.BookdropBulkEditService;
 import org.booklore.service.bookdrop.BookdropMonitoringService;
 import org.booklore.service.bookdrop.BookdropFinalizeProgressService;
@@ -37,6 +38,13 @@ import java.util.List;
 public class BookdropFileController {
 
     private final BookDropService bookDropService;
+    private final BookdropMetadataRetryService metadataRetryService;
+
+    @PostMapping("/files/{id}/retry-metadata")
+    @PreAuthorize("@securityUtil.canAccessBookdrop() or @securityUtil.isAdmin()")
+    public BookdropMetadataRetryService.Result retryMetadata(@PathVariable Long id) {
+        return metadataRetryService.retry(id);
+    }
     private final BookdropMonitoringService monitoringService;
     private final FilenamePatternExtractor filenamePatternExtractor;
     private final BookdropBulkEditService bookdropBulkEditService;

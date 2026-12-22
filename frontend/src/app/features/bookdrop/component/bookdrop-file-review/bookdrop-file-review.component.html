@@ -42,6 +42,15 @@
       @if (bookdropFileUis.length !== 0) {
         <div class="controls-row">
           <div class="action-buttons">
+            <p-button
+              size="small"
+              outlined
+              severity="info"
+              icon="pi pi-refresh"
+              [label]="retryingMetadata() ? t('retryMetadata') + ' ' + retryProgress() : t('retryMetadata')"
+              [pTooltip]="t('retryMetadataTooltip')"
+              [disabled]="!canRetryMetadata"
+              (click)="retrySelectedMetadata()" />
             <p-inputgroup class="importmetadata" [class]="!hasSelectedFiles ? 'disabled' : ''">
               <p-button
                 size="small"

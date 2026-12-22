@@ -52,6 +52,7 @@ public class GoogleParser implements BookParser {
     private final HttpClient httpClient;
     private static final String GOOGLE_BOOKS_API_URL = "https://www.googleapis.com/books/v1/volumes";
     private final AtomicLong lastRequestTime = new AtomicLong(0);
+    private final AtomicLong rateLimitedUntil = new AtomicLong(0);
 
     public GoogleParser(ObjectMapper objectMapper, AppSettingService appSettingService, HttpClient httpClient) {
         this.objectMapper = objectMapper;
@@ -147,16 +148,32 @@ public class GoogleParser implements BookParser {
         return fetchFromApi(term);
     }
 
+    /** Explicit BookDrop retry: report provider failures instead of returning an empty match list. */
+    public List<BookMetadata> retryBookdrop(String title, String author, String isbn) {
+        if (isbn != null) {
+            var results = fetchFromApi("isbn:" + ParserUtils.cleanIsbn(isbn), true, true);
+            if (!results.isEmpty()) return results;
+        }
+        var results = fetchFromApi(buildSearchTerm(title, author), false, true);
+        return results.isEmpty() ? fetchFromApi(buildSearchTerm(title, null), false, true) : results;
+    }
+
     private List<BookMetadata> fetchFromApi(String query) {
         return fetchFromApi(query, false);
     }
 
     private List<BookMetadata> fetchFromApi(String query, boolean isIsbnSearch) {
+        return fetchFromApi(query, isIsbnSearch, false);
+    }
+
+    private List<BookMetadata> fetchFromApi(String query, boolean isIsbnSearch, boolean reportFailure) {
         var googleSettings = getSettings();
         String apiKey = googleSettings.map(MetadataProviderSettings.Google::getApiKey).orElse(null);
 
         try {
+            if (googleCoolingDown(reportFailure)) return List.of();
             waitForRateLimit();
+            if (googleCoolingDown(reportFailure)) return List.of();
 
             // Use smaller maxResults for ISBN searches (typically return 1-3 results)
             // Use larger maxResults for title/author searches to find best match
@@ -178,18 +195,51 @@ public class GoogleParser implements BookParser {
                 requestBuilder.setHeader(HEADER_API_KEY, apiKey);
             }
 
+            if (reportFailure) requestBuilder.timeout(java.time.Duration.ofSeconds(12));
             HttpRequest request = requestBuilder.build();
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
+            if (response.statusCode() == 429) {
+                long seconds = response.headers().firstValue("Retry-After").map(GoogleParser::retryAfterSeconds).orElse(1800L);
+                rateLimitedUntil.accumulateAndGet(System.currentTimeMillis() + seconds * 1000, Math::max);
+                log.warn("Google Books is rate-limited; pausing requests for {} seconds", seconds);
+                if (reportFailure) throw new IllegalStateException("Google Books HTTP 429");
+                return List.of();
+            }
+            if (reportFailure && response.statusCode() != 200) {
+                throw new IllegalStateException("Google Books HTTP " + response.statusCode());
+            }
             return handleApiResponse(response);
         } catch (IOException e) {
+            if (reportFailure) throw new IllegalStateException("Google Books request failed", e);
             log.error("IO error while fetching metadata from Google Books API: {}", e.getMessage());
             return List.of();
         } catch (InterruptedException e) {
             log.error("Request to Google Books API was interrupted");
             Thread.currentThread().interrupt();
+            if (reportFailure) throw new IllegalStateException("Google Books request interrupted", e);
             return List.of();
+        }
+    }
+
+    private boolean googleCoolingDown(boolean reportFailure) {
+        if (System.currentTimeMillis() >= rateLimitedUntil.get()) return false;
+        if (reportFailure) throw new IllegalStateException("Google Books rate-limit cooldown");
+        return true;
+    }
+
+    private static long retryAfterSeconds(String value) {
+        try {
+            return Math.max(60, Math.min(7 * 86400, Long.parseLong(value.trim())));
+        } catch (NumberFormatException ignored) {
+            try {
+                long seconds = java.time.Duration.between(java.time.Instant.now(),
+                        java.time.ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()).toSeconds();
+                return Math.max(60, Math.min(7 * 86400, seconds));
+            } catch (DateTimeParseException invalid) {
+                return 1800;
+            }
         }
     }
 

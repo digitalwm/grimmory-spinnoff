@@ -15,6 +15,7 @@ public class MetadataUpdateContext {
     private BookEntity bookEntity;
     private MetadataUpdateWrapper metadataUpdateWrapper;
     private boolean updateThumbnail;
+    private boolean failOnEpubWriteError;
     private boolean mergeCategories;
     private boolean mergeMoods;
     private boolean mergeTags;
