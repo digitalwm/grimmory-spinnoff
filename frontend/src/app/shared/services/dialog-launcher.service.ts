@@ -212,7 +212,7 @@ export class DialogLauncherService {
       const {BookdropFinalizeResultDialogComponent} = await import('../../features/bookdrop/component/bookdrop-finalize-result-dialog/bookdrop-finalize-result-dialog.component');
       return this.openDialog(BookdropFinalizeResultDialogComponent, {
         showHeader: false,
-        styleClass: `${DialogSize.MD} ${DialogStyle.MINIMAL}`,
+        styleClass: `${DialogSize.FULL} ${DialogStyle.MINIMAL}`,
         data: {
           result: result,
         },

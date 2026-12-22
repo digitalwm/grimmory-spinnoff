@@ -1960,6 +1960,8 @@
         "succeeded": "succeeded",
         "failed": "need attention",
         "connectionDelayed": "Live progress updates are delayed. The operation may still be running; waiting to reconnect.",
+        "requestInterrupted": "The connection to the import was interrupted. Grimmory is checking progress and will show the review results when processing finishes.",
+        "resultsUnavailable": "The import finished, but its detailed results could not be recovered. The completed files were removed from BookDrop and files needing review remain there.",
         "completedSummary": "Finalize finished",
         "completedDetail": "{{ succeeded }} moved successfully; {{ failed }} need attention.",
         "keepOpen": "This may take a little while. Progress updates automatically."
@@ -2061,7 +2063,29 @@
       "totalFiles": "Total Files",
       "successfullyImported": "Successfully Imported",
       "failed": "Failed",
-      "processedAt": "Processed at"
+      "processedAt": "Processed at",
+      "conflicts": {
+        "title": "Review ambiguous title conflicts",
+        "description": "These files would map to paths already in the library. Choose an action for every row; identical files were skipped automatically.",
+        "resolved": "{{count}} choice(s) applied",
+        "book": "Book metadata",
+        "incomingFile": "Incoming file",
+        "sizes": "File sizes",
+        "existingFile": "Existing library file",
+        "choice": "Your choice",
+        "choiceFor": "Choice for {{book}}",
+        "choose": "Choose action…",
+        "incoming": "Incoming",
+        "existing": "Library",
+        "discarded": "Incoming files discarded",
+        "delete": "Keep existing (delete incoming)",
+        "overwrite": "Overwrite existing",
+        "copyAlongside": "Copy alongside",
+        "selectionHint": "Keeping the existing library file is preselected. Change any row where you prefer a different result.",
+        "apply": "Apply changes",
+        "applying": "Applying…",
+        "applyError": "Could not apply the selected choices. Unresolved files remain available in BookDrop."
+      }
     },
     "patternExtract": {
       "infoBanner": "Enter a pattern to extract metadata from filenames of <strong>{{ fileCount }}</strong> selected file(s). Use placeholders like <code>{{ '{' }}SeriesName{{ '}' }}</code> to capture values.",

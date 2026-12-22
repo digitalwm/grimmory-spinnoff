@@ -41,7 +41,7 @@ public class BrowseCountService {
     // Coalesce requests from open tabs without sharing counts across library scopes.
     private final Cache<Scope, Counts> counts = Caffeine.newBuilder()
             .maximumSize(128)
-            .expireAfterWrite(Duration.ofSeconds(5))
+            .expireAfterWrite(Duration.ofSeconds(30))
             .build();
 
     public record Counts(long authors, long series) {}

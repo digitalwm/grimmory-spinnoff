@@ -8,6 +8,8 @@ import org.booklore.model.dto.request.BookdropPatternExtractRequest;
 import org.booklore.model.dto.request.BookdropSelectionRequest;
 import org.booklore.model.dto.response.BookdropBulkEditResult;
 import org.booklore.model.dto.response.BookdropFinalizeResult;
+import org.booklore.model.dto.response.BookdropFileResult;
+import org.booklore.model.dto.request.BookdropConflictResolutionRequest;
 import org.booklore.model.dto.response.BookdropPatternExtractResult;
 import org.booklore.service.bookdrop.BookDropService;
 import org.booklore.service.bookdrop.BookdropBulkEditService;
@@ -25,6 +27,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @Tag(name = "Bookdrop", description = "Endpoints for managing bookdrop files and imports")
 @AllArgsConstructor
@@ -76,6 +80,14 @@ public class BookdropFileController {
         return ResponseEntity.ok(result);
     }
 
+    @Operation(summary = "Apply BookDrop conflict choices", description = "Delete, overwrite, or copy alongside files that conflicted during finalization.")
+    @PostMapping("/imports/finalize/resolve")
+    @PreAuthorize("@securityUtil.canAccessBookdrop() or @securityUtil.isAdmin()")
+    public ResponseEntity<List<BookdropFileResult>> resolveFinalizeConflicts(
+            @Valid @RequestBody BookdropConflictResolutionRequest request) {
+        return ResponseEntity.ok(bookDropService.resolveFinalizeConflicts(request));
+    }
+
     @GetMapping("/imports/finalize/{progressId}/progress")
     @PreAuthorize("@securityUtil.canAccessBookdrop() or @securityUtil.isAdmin()")
     public ResponseEntity<BookdropFinalizeProgressService.Progress> getFinalizeProgress(@PathVariable String progressId) {
@@ -83,6 +95,15 @@ public class BookdropFileController {
         return progress == null
                 ? ResponseEntity.notFound().cacheControl(org.springframework.http.CacheControl.noStore()).build()
                 : ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(progress);
+    }
+
+    @GetMapping("/imports/finalize/{progressId}/result")
+    @PreAuthorize("@securityUtil.canAccessBookdrop() or @securityUtil.isAdmin()")
+    public ResponseEntity<BookdropFinalizeResult> getFinalizeResult(@PathVariable String progressId) {
+        BookdropFinalizeResult result = finalizeProgressService.getResult(progressId);
+        return result == null
+                ? ResponseEntity.notFound().cacheControl(org.springframework.http.CacheControl.noStore()).build()
+                : ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(result);
     }
 
     @Operation(summary = "Rescan bookdrop folder", description = "Trigger a rescan of the bookdrop folder for new files.")

@@ -162,7 +162,7 @@ export class LoginComponent implements OnInit {
 
       const details = publicSettings.oidcProviderDetails;
       const pkce = await this.oidcService.generatePkce();
-      const state = await this.oidcService.fetchState();
+      const {state, authorizationEndpoint} = await this.oidcService.fetchState();
       const nonce = this.oidcService.generateRandomString();
 
       this.oidcService.storePkceState({codeVerifier: pkce.codeVerifier, state, nonce});
@@ -173,7 +173,7 @@ export class LoginComponent implements OnInit {
         pkce.codeChallenge,
         state,
         nonce,
-        undefined,
+        authorizationEndpoint,
         details.scopes
       );
 

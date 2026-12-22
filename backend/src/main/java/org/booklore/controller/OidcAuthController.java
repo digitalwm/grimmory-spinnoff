@@ -9,10 +9,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.booklore.config.security.oidc.BackchannelLogoutService;
 import org.booklore.config.security.oidc.OidcAuthService;
 import org.booklore.config.security.oidc.OidcCallbackRequest;
+import org.booklore.config.security.oidc.OidcDiscoveryService;
 import org.booklore.config.security.oidc.OidcStateService;
 import org.booklore.exception.ApiError;
 import org.booklore.model.dto.AccessTokenDto;
 import org.booklore.model.enums.AuditAction;
+import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.audit.AuditService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -36,6 +38,8 @@ public class OidcAuthController {
     private final BackchannelLogoutService backchannelLogoutService;
     private final OidcStateService oidcStateService;
     private final AuditService auditService;
+    private final AppSettingService appSettingService;
+    private final OidcDiscoveryService discoveryService;
 
     @Operation(
             summary = "Generate OIDC state",
@@ -44,7 +48,27 @@ public class OidcAuthController {
     )
     @GetMapping("/state")
     public ResponseEntity<Map<String, String>> generateState() {
-        return ResponseEntity.ok(Map.of("state", oidcStateService.generateState()));
+        var settings = appSettingService.getPublicSettings();
+        var provider = settings.getOidcProviderDetails();
+        if (!settings.isOidcEnabled() || provider == null) {
+            return ResponseEntity.ok(Map.of("state", oidcStateService.generateState()));
+        }
+
+        // A public web client may be unable to fetch discovery from a split-DNS issuer.
+        // Discover only the configured issuer, using the same cache as the token exchange.
+        String issuer = provider.getIssuerUri();
+        var document = discoveryService.discover(issuer);
+        String endpoint = document.authorizationEndpoint();
+        if (!issuer.equals(document.issuer()) || endpoint == null || endpoint.isBlank()) {
+            throw ApiError.OIDC_PROVIDER_UNREACHABLE.createException("Invalid issuer or missing authorization endpoint");
+        }
+        URI target = URI.create(endpoint);
+        if (!"https".equalsIgnoreCase(target.getScheme()) || target.getHost() == null
+                || target.getUserInfo() != null || target.getFragment() != null) {
+            throw ApiError.OIDC_PROVIDER_UNREACHABLE.createException("Invalid authorization endpoint");
+        }
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(Map.of("state", oidcStateService.generateState(), "authorizationEndpoint", endpoint));
     }
 
     @Operation(

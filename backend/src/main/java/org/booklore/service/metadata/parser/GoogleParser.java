@@ -46,7 +46,6 @@ public class GoogleParser implements BookParser {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final Pattern ISO_DATE_PATTERN = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern EDGE_CURL_PATTERN = Pattern.compile("&?edge=curl");
-    private static final Pattern ZOOM_PATTERN = Pattern.compile("zoom=\\d+");
     private static final Pattern CATEGORY_SPLIT_PATTERN = Pattern.compile(" / ");
     private final ObjectMapper objectMapper;
     private final AppSettingService appSettingService;
@@ -488,10 +487,7 @@ public class GoogleParser implements BookParser {
         
         imageUrl = imageUrl.replace("http://", "https://");
         
-        if (imageUrl.contains("zoom=")) {
-            imageUrl = ZOOM_PATTERN.matcher(imageUrl).replaceAll("zoom=0");
-        }
-        
+        // A synthesized zoom=0 URL can serve a placeholder even when the advertised thumbnail works.
         imageUrl = EDGE_CURL_PATTERN.matcher(imageUrl).replaceAll("");
         
         return imageUrl;

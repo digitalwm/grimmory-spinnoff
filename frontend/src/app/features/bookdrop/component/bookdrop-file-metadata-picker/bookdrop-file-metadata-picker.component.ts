@@ -107,6 +107,7 @@ export class BookdropFileMetadataPickerComponent {
   }
 
   copyFetchedToCurrent(field: string): void {
+    if (field === 'thumbnailUrl' && !this.fetchedMetadata.thumbnailUrl?.trim()) return;
     if (this.metadataUtils.copyFieldToForm(field, this.fetchedMetadata, this.metadataForm, this.copiedFields)) {
       this.metadataCopied.emit(true);
     }

@@ -375,6 +375,9 @@
       @if (progressPollingError) {
         <p class="finalize-progress-warning" role="status">{{ t('finalizeProgress.connectionDelayed') }}</p>
       }
+      @if (finalizeRequestFailed) {
+        <p class="finalize-progress-warning" role="status">{{ t('finalizeProgress.requestInterrupted') }}</p>
+      }
       <div class="finalize-modal-foot"><p-progressSpinner strokeWidth="4"/><span>{{ t(processingAction === 'delete' ? 'deleteProgress.keepOpen' : 'finalizeProgress.keepOpen') }}</span></div>
     </section>
   </div>

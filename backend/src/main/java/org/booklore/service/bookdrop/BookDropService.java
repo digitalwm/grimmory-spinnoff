@@ -12,6 +12,7 @@ import org.booklore.model.dto.BookMetadata;
 import org.booklore.model.dto.BookdropFile;
 import org.booklore.model.dto.BookdropFileNotification;
 import org.booklore.model.dto.request.BookdropFinalizeRequest;
+import org.booklore.model.dto.request.BookdropConflictResolutionRequest;
 import org.booklore.model.dto.response.BookdropFileResult;
 import org.booklore.model.dto.response.BookdropFinalizeResult;
 import org.booklore.model.dto.settings.LibraryFile;
@@ -35,6 +36,7 @@ import org.booklore.service.metadata.MetadataRefreshService;
 import org.booklore.service.metadata.MetadataIdentityMatcher;
 import org.booklore.service.monitoring.MonitoringRegistrationService;
 import org.booklore.util.FileUtils;
+import org.booklore.util.GoogleBooksCover;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -139,6 +141,132 @@ public class BookDropService {
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public List<BookdropFileResult> resolveFinalizeConflicts(BookdropConflictResolutionRequest request) {
+        beginOperation();
+        List<BookdropFileResult> results = new ArrayList<>();
+        Set<Long> affectedLibraries = Optional.ofNullable(request.getResolutions()).orElse(List.of()).stream()
+                .map(BookdropConflictResolutionRequest.Resolution::getLibraryId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        try {
+            activeProgressId.set(request.getProgressId());
+            bookdropMonitoringService.pauseMonitoring();
+            affectedLibraries.forEach(monitoringRegistrationService::suppressLibraryEvents);
+            List<BookdropConflictResolutionRequest.Resolution> resolutions = Optional.ofNullable(request.getResolutions()).orElse(List.of());
+            int succeeded = 0;
+            int failed = 0;
+            finalizeProgressService.update(request.getProgressId(), "Applying curator choices", 0, resolutions.size(), 0, 0, null, false);
+            for (BookdropConflictResolutionRequest.Resolution resolution : resolutions) {
+                TransactionTemplate fileTransaction = new TransactionTemplate(transactionManager);
+                fileTransaction.setPropagationBehavior(Propagation.REQUIRES_NEW.value());
+                try {
+                    BookdropFileResult result = fileTransaction.execute(status -> {
+                        try {
+                            BookdropFileEntity sourceFile = bookdropFileRepository.findById(resolution.getFileId())
+                                    .orElseThrow(() -> ApiError.RESOURCE_NOT_FOUND.createException("Bookdrop file", resolution.getFileId()));
+                            Path source = Path.of(sourceFile.getFilePath());
+                            if (!Files.isRegularFile(source)) {
+                                return failureResult(sourceFile.getId(), sourceFile.getFileName(), "The BookDrop source file is no longer available.");
+                            }
+                            if (resolution.getAction() == null) {
+                                return failureResult(sourceFile.getId(), sourceFile.getFileName(), "Choose an action for this conflict.");
+                            }
+
+                            if (resolution.getAction() == BookdropConflictResolutionRequest.Action.DELETE) {
+                                Files.delete(source);
+                                cleanupBookdropData(sourceFile);
+                                return BookdropFileResult.builder().fileId(sourceFile.getId()).fileName(sourceFile.getFileName())
+                                        .success(true).message("Incoming BookDrop file deleted by curator choice.").build();
+                            }
+
+                            BookdropFinalizeRequest.BookdropFinalizeFile finalizeFile = new BookdropFinalizeRequest.BookdropFinalizeFile();
+                            finalizeFile.setFileId(sourceFile.getId());
+                            finalizeFile.setLibraryId(resolution.getLibraryId());
+                            finalizeFile.setPathId(resolution.getPathId());
+                            finalizeFile.setMetadata(resolution.getMetadata());
+                            FileProcessingContext context = prepareFileProcessingContext(sourceFile, finalizeFile,
+                                    resolution.getLibraryId(), resolution.getPathId());
+                            LibraryEntity library = libraryRepository.findByIdWithPaths(context.libraryId)
+                                    .orElseThrow(() -> ApiError.LIBRARY_NOT_FOUND.createException(context.libraryId));
+                            LibraryPathEntity path = library.getLibraryPaths().stream()
+                                    .filter(candidate -> candidate.getId().equals(context.pathId))
+                                    .findFirst().orElseThrow(() -> ApiError.INVALID_LIBRARY_PATH.createException(context.libraryId));
+                            BookFileType fileType = BookFileExtension.fromFileName(sourceFile.getFileName())
+                                    .map(BookFileExtension::getType)
+                                    .orElseThrow(() -> ApiError.INVALID_FILE_FORMAT.createException("Unsupported file extension"));
+                            if (!isFormatAllowed(library, fileType)) {
+                                return failureResult(sourceFile.getId(), sourceFile.getFileName(),
+                                        "Format '" + fileType.name() + "' is not allowed in library '" + library.getName() + "'.");
+                            }
+
+                            Path target = fileMovingHelper.generateNewFilePath(path.getPath(), context.metadata,
+                                    fileMovingHelper.getFileNamingPattern(library), sourceFile.getFilePath());
+                            boolean targetExists = Files.isRegularFile(target);
+                            if (resolution.getAction() == BookdropConflictResolutionRequest.Action.OVERWRITE && targetExists) {
+                                return overwriteConflictSource(sourceFile, source, target, library, path, context.metadata);
+                            }
+                            if (resolution.getAction() == BookdropConflictResolutionRequest.Action.COPY_ALONGSIDE && targetExists) {
+                                target = nextAvailableTarget(target);
+                            }
+                            return performFileMove(sourceFile, source, target, library, path, context.metadata);
+                        } catch (Exception e) {
+                            status.setRollbackOnly();
+                            throw new RuntimeException(e);
+                        }
+                    });
+                    results.add(result);
+                    if (result != null && result.isSuccess()) succeeded++; else failed++;
+                } catch (Exception e) {
+                    results.add(failureResult(resolution.getFileId(), "Unknown file", "Could not apply curator choice: " + e.getMessage()));
+                    failed++;
+                }
+                int completed = succeeded + failed;
+                finalizeProgressService.update(request.getProgressId(), "Applying curator choices", completed,
+                        resolutions.size(), succeeded, failed, results.get(results.size() - 1).getFileName(), false);
+            }
+            bookdropNotificationService.sendBookdropFileSummaryNotification();
+            finalizeProgressService.update(request.getProgressId(), "Complete", results.size(), results.size(), succeeded, failed, null, true);
+            return results;
+        } finally {
+            affectedLibraries.forEach(monitoringRegistrationService::resumeLibraryEvents);
+            endOperation();
+        }
+    }
+
+    private BookdropFileResult overwriteConflictSource(BookdropFileEntity bookdropFile, Path source, Path target,
+                                                        LibraryEntity library, LibraryPathEntity path, BookMetadata metadata) throws IOException {
+        Path backup = Files.createTempFile(target.getParent(), ".bookdrop-overwrite-", ".backup");
+        boolean backupReady = false;
+        boolean imported = false;
+        boolean restored = false;
+        try {
+            Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING);
+            backupReady = true;
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+            BookdropFileResult result = processMovedFile(bookdropFile, target.toFile(), library, path, metadata);
+            if (!result.isSuccess()) {
+                throw new IOException(result.getMessage());
+            }
+            Files.delete(source);
+            imported = true;
+            result.setMessage("Existing library file overwritten by curator choice.");
+            return result;
+        } finally {
+            if (!imported && backupReady) {
+                try {
+                    Files.copy(backup, target, StandardCopyOption.REPLACE_EXISTING);
+                    restored = true;
+                } catch (IOException restoreError) {
+                    log.error("Could not restore overwritten library file '{}'; backup retained at '{}'", target, backup, restoreError);
+                }
+            }
+            if (imported || restored || !backupReady) {
+                Files.deleteIfExists(backup);
+            }
+        }
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void discardSelectedFiles(boolean selectAll, List<Long> excludedIds, List<Long> selectedIds) {
         discardSelectedFiles(selectAll, excludedIds, selectedIds, null);
     }
@@ -219,6 +347,7 @@ public class BookDropService {
         }
 
         updateFinalResults(results, totalFilesProcessed, failedCount);
+        finalizeProgressService.storeResult(request.getProgressId(), results);
         finalizeProgressService.update(request.getProgressId(), "Complete", totalFilesProcessed.get(), totalFilesProcessed.get(), results.getSuccessfullyImported(), results.getFailed(), null, true);
         return results;
     }
@@ -423,10 +552,13 @@ public class BookDropService {
             log.debug("Processing fileId={}, fileName={} with default metadata, libraryId={}, pathId={}", fileEntity.getId(), fileEntity.getFileName(), libraryId, pathId);
         }
 
+        if (metadata != null) {
+            metadata.setThumbnailUrl(GoogleBooksCover.useThumbnailForLegacyUrl(metadata.getThumbnailUrl()));
+        }
         return new FileProcessingContext(libraryId, pathId, metadata);
     }
 
-    private BookdropFileResult moveFile(long libraryId, long pathId, BookMetadata metadata, BookdropFileEntity bookdropFile) {
+    private BookdropFileResult moveFile(long libraryId, long pathId, BookMetadata metadata, BookdropFileEntity bookdropFile) throws IOException {
         LibraryEntity library = libraryRepository.findByIdWithPaths(libraryId)
                 .orElseThrow(() -> ApiError.LIBRARY_NOT_FOUND.createException(libraryId));
 
@@ -469,11 +601,48 @@ public class BookDropService {
         }
 
         if (targetFile.exists()) {
-            log.warn("Target file already exists: id={}, name={}, target={}", bookdropFile.getId(), bookdropFile.getFileName(), target);
-            return failureResult(bookdropFile.getId(), targetFile.getName(), "File already exists in the library '" + library.getName() + "'");
+            if (Files.isRegularFile(source) && Files.isRegularFile(target)) {
+                try {
+                    if (Files.mismatch(source, target) == -1) {
+                        Files.delete(source);
+                        cleanupBookdropData(bookdropFile);
+                        return BookdropFileResult.builder().fileId(bookdropFile.getId()).fileName(targetFile.getName())
+                                .success(true).message("Identical file already exists; duplicate removed from BookDrop.").build();
+                    }
+                } catch (IOException e) {
+                    log.warn("Could not compare BookDrop file {} against existing target {}; sending both for curator review: {}",
+                            bookdropFile.getId(), target, e.getMessage());
+                }
+            }
+
+            log.info("Target file already exists with potentially different contents; sending file id={} to curator review", bookdropFile.getId());
+            return BookdropFileResult.builder()
+                    .fileId(bookdropFile.getId())
+                    .fileName(bookdropFile.getFileName())
+                    .success(false)
+                    .message("A library file already occupies the generated path. Choose whether to delete, overwrite, or copy alongside.")
+                    .conflict(true)
+                    .targetFileName(target.getFileName().toString())
+                    .incomingSizeBytes(Files.size(source))
+                    .targetSizeBytes(Files.size(target))
+                    .libraryId(libraryId)
+                    .pathId(pathId)
+                    .metadata(metadata)
+                    .build();
         }
 
         return performFileMove(bookdropFile, source, target, library, path, metadata);
+    }
+
+    private Path nextAvailableTarget(Path target) {
+        String fileName = target.getFileName().toString();
+        int extensionIndex = fileName.lastIndexOf('.');
+        String baseName = extensionIndex > 0 ? fileName.substring(0, extensionIndex) : fileName;
+        String extension = extensionIndex > 0 ? fileName.substring(extensionIndex) : "";
+        for (int suffix = 2; ; suffix++) {
+            Path candidate = target.resolveSibling(baseName + " (" + suffix + ")" + extension);
+            if (!Files.exists(candidate)) return candidate;
+        }
     }
 
     private BookdropFileResult performFileMove(BookdropFileEntity bookdropFile, Path source, Path target, LibraryEntity library, LibraryPathEntity path, BookMetadata metadata) {

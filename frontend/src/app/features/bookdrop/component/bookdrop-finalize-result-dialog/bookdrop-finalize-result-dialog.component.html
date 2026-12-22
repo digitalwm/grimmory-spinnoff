@@ -13,6 +13,7 @@
       [rounded]="true"
       [text]="true"
       severity="secondary"
+      [disabled]="applying"
       (click)="ref.close()"
       class="close-button" />
   </div>
@@ -31,12 +32,96 @@
         <div class="stat-value failed">{{ result.failed }}</div>
         <div class="stat-label">{{ t('failed') }}</div>
       </div>
+      @if (discardedCount > 0) {
+        <div class="stat-card">
+          <div class="stat-value discarded">{{ discardedCount }}</div>
+          <div class="stat-label">{{ t('conflicts.discarded') }}</div>
+        </div>
+      }
     </div>
 
     <div class="processed-info">
       <div class="processed-label">{{ t('processedAt') }}</div>
       <div class="processed-time">{{ result.processedAt | date:'medium' }}</div>
     </div>
+
+    @if (conflicts.length) {
+      <section class="conflict-review" aria-labelledby="conflict-review-title">
+        <div class="conflict-heading">
+          <div>
+            <h3 id="conflict-review-title">{{ t('conflicts.title') }}</h3>
+            <p>{{ t('conflicts.description', {count: conflicts.length}) }}</p>
+          </div>
+          @if (resolvedCount > 0) {
+            <span class="resolved-count">{{ t('conflicts.resolved', {count: resolvedCount}) }}</span>
+          }
+        </div>
+        <div class="conflict-table-wrap">
+          <table class="conflict-table">
+            <thead>
+              <tr>
+                <th>{{ t('conflicts.book') }}</th>
+                <th>{{ t('conflicts.incomingFile') }}</th>
+                <th>{{ t('conflicts.sizes') }}</th>
+                <th>{{ t('conflicts.existingFile') }}</th>
+                <th>{{ t('conflicts.choice') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of conflicts; track row.fileId) {
+                <tr [class.epub-preferred]="incomingEpubPreferred(row)">
+                  <td>
+                    <strong>{{ row.metadata?.title || row.fileName }}</strong>
+                    @if (row.metadata?.authors?.length) {
+                      <small>{{ row.metadata?.authors?.join(', ') }}</small>
+                    }
+                  </td>
+                  <td class="incoming-name">{{ row.fileName }}</td>
+                  <td class="sizes">
+                    <span>{{ t('conflicts.incoming') }}: {{ formatBytes(row.incomingSizeBytes) }}</span>
+                    <span>{{ t('conflicts.existing') }}: {{ formatBytes(row.targetSizeBytes) }}</span>
+                  </td>
+                  <td class="existing-name">{{ row.targetFileName }}</td>
+                  <td>
+                    <select [value]="choices.get(row.fileId!) || ''"
+                            [attr.aria-label]="t('conflicts.choiceFor', {book: row.metadata?.title || row.fileName})"
+                            (change)="setChoice(row.fileId!, $any($event.target).value)">
+                      <option value="">{{ t('conflicts.choose') }}</option>
+                      <option value="DELETE">{{ t('conflicts.delete') }}</option>
+                      <option value="OVERWRITE">{{ t('conflicts.overwrite') }}</option>
+                      <option value="COPY_ALONGSIDE">{{ t('conflicts.copyAlongside') }}</option>
+                    </select>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (applyError) {
+          <p class="apply-error" role="alert">{{ t('conflicts.applyError') }}</p>
+        }
+        @if (applying) {
+          <div class="apply-progress">
+            <div class="apply-progress-label">
+              <span>{{ applyProgress?.phase || t('conflicts.applying') }}</span>
+              <span>{{ applyProgress?.processed || 0 }} / {{ applyProgress?.total || conflicts.length }}</span>
+            </div>
+            <div class="apply-progress-track" role="progressbar"
+                 [attr.aria-valuenow]="applyProgress?.processed || 0"
+                 [attr.aria-valuemax]="applyProgress?.total || conflicts.length">
+              <span [style.width.%]="applyProgress?.total ? (applyProgress!.processed / applyProgress!.total * 100) : 4"></span>
+            </div>
+          </div>
+        }
+        <div class="conflict-actions">
+          <span>{{ t('conflicts.selectionHint') }}</span>
+          <p-button [label]="applying ? t('conflicts.applying') : t('conflicts.apply')"
+                    icon="pi pi-check"
+                    [disabled]="!canApply || applying"
+                    (onClick)="applyChoices()" />
+        </div>
+      </section>
+    }
 
     <div class="results-list">
       <ul class="file-list">

@@ -3,9 +3,13 @@ package org.booklore.controller;
 import org.booklore.config.security.oidc.BackchannelLogoutService;
 import org.booklore.config.security.oidc.OidcAuthService;
 import org.booklore.config.security.oidc.OidcCallbackRequest;
+import org.booklore.config.security.oidc.OidcDiscoveryService;
 import org.booklore.config.security.oidc.OidcStateService;
 import org.booklore.exception.APIException;
 import org.booklore.model.dto.AccessTokenDto;
+import org.booklore.model.dto.settings.OidcProviderDetails;
+import org.booklore.model.dto.settings.PublicAppSetting;
+import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.audit.AuditService;
 import org.booklore.model.enums.AuditAction;
 import org.junit.jupiter.api.Test;
@@ -21,6 +25,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
+import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,6 +47,12 @@ class OidcAuthControllerTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private AppSettingService appSettingService;
+
+    @Mock
+    private OidcDiscoveryService discoveryService;
+
     @InjectMocks
     private OidcAuthController controller;
 
@@ -49,12 +60,48 @@ class OidcAuthControllerTest {
 
     @Test
     void generateState_returnsStateInResponseBody() {
+        when(appSettingService.getPublicSettings()).thenReturn(new PublicAppSetting());
         when(oidcStateService.generateState()).thenReturn("abc123");
 
         ResponseEntity<Map<String, String>> response = controller.generateState();
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).containsEntry("state", "abc123");
+        assertThat(response.getBody()).containsOnly(entry("state", "abc123"));
+        verifyNoInteractions(discoveryService);
+    }
+
+    private void configureDiscovery(String issuer, String endpoint) {
+        var provider = new OidcProviderDetails();
+        provider.setIssuerUri("https://id.example/application/");
+        when(appSettingService.getPublicSettings()).thenReturn(PublicAppSetting.builder()
+                .oidcEnabled(true).oidcProviderDetails(provider).build());
+        when(discoveryService.discover(provider.getIssuerUri())).thenReturn(
+                new OidcDiscoveryService.DiscoveryDocument(issuer, endpoint, null, null,
+                        null, null, null, null, null, null));
+    }
+
+    @Test
+    void generateState_returnsOnlyStateAndDiscoveredEndpoint() {
+        configureDiscovery("https://id.example/application/", "https://id.example/authorize");
+        when(oidcStateService.generateState()).thenReturn("once");
+        var response = controller.generateState();
+        assertThat(response.getBody()).containsOnly(entry("state", "once"),
+                entry("authorizationEndpoint", "https://id.example/authorize"));
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+    }
+
+    @Test
+    void generateState_rejectsMismatchedIssuer() {
+        configureDiscovery("https://other.example/", "https://id.example/authorize");
+        assertThatThrownBy(controller::generateState).isInstanceOf(APIException.class);
+        verifyNoInteractions(oidcStateService);
+    }
+
+    @Test
+    void generateState_rejectsNonHttpsEndpoint() {
+        configureDiscovery("https://id.example/application/", "http://id.example/authorize");
+        assertThatThrownBy(controller::generateState).isInstanceOf(APIException.class);
+        verifyNoInteractions(oidcStateService);
     }
 
     @Test

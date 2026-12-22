@@ -220,7 +220,7 @@ describe('LoginComponent', () => {
   it('builds the OIDC auth URL and redirects the browser', async () => {
     configureComponent();
     oidcService.generatePkce.mockResolvedValue({codeVerifier: 'verifier', codeChallenge: 'challenge'});
-    oidcService.fetchState.mockResolvedValue('state-token');
+    oidcService.fetchState.mockResolvedValue({state: 'state-token', authorizationEndpoint: 'https://issuer.example/auth'});
     oidcService.generateRandomString.mockReturnValue('nonce-token');
     oidcService.buildAuthUrl.mockResolvedValue('https://issuer.example/auth');
 
@@ -237,7 +237,7 @@ describe('LoginComponent', () => {
       'challenge',
       'state-token',
       'nonce-token',
-      undefined,
+      'https://issuer.example/auth',
       'openid profile email'
     );
     expect(component.errorMessage).toBe('');

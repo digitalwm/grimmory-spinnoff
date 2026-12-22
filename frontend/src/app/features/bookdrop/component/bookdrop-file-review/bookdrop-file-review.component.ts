@@ -100,6 +100,9 @@ export class BookdropFileReviewComponent implements OnInit {
   progressPollingError = false;
   private progressCompletionHandled = false;
   private finalizeProgressPolling?: Subscription;
+  private activeProgressId?: string;
+  private finalizeRequestFailed = false;
+  private finalizeResultRecoveryStarted = false;
   private pageLoadRequestId = 0;
   includeCoversOnCopy = true;
 
@@ -311,8 +314,8 @@ export class BookdropFileReviewComponent implements OnInit {
       const form = cachedfUi.metadataForm;
       if (!fetched || cachedfUi.file.metadataMatchRejected) return;
       for (const key of Object.keys(fetched)) {
-        if (!this.includeCoversOnCopy && key === 'thumbnailUrl') continue;
         const value = fetched[key as keyof typeof fetched];
+        if (key === 'thumbnailUrl' && (!this.includeCoversOnCopy || typeof value !== 'string' || !value.trim())) continue;
         if (value != null) {
           form.get(key)?.setValue(value);
           cachedfUi.copiedFields[key] = true;
@@ -561,63 +564,89 @@ export class BookdropFileReviewComponent implements OnInit {
 
     this.bookdropService.finalizeImport(payload).subscribe({
       next: (result: BookdropFinalizeResult) => {
-        const completionAlreadyReported = this.progressCompletionHandled;
-        this.stopProgress();
-
-        if (!completionAlreadyReported) {
-          this.messageService.add({
-            severity: 'success',
-            summary: this.t.translate('bookdrop.fileReview.toast.importCompleteSummary'),
-            detail: this.t.translate('bookdrop.fileReview.toast.importCompleteDetail'),
-          });
-        }
-
-        this.dialogLauncherService.openBookdropFinalizeResultDialog(result);
-
-        const failedIds = new Set(result.results
-          .filter(r => !r.success && r.fileId != null)
-          .map(r => r.fileId!));
-        const successfulIds = new Set(result.results
-          .filter(r => r.success && r.fileId != null)
-          .map(r => r.fileId!));
-
-        successfulIds.forEach(id => delete this.fileUiCache[id]);
-        this.bookdropFileService.refresh();
-
-        this.selectAllAcrossPages = false;
-        this.excludedFiles.clear();
-
-        if (completionAlreadyReported) {
-          this.loadPage(this.currentPage);
-          return;
-        }
-
-        // Keep failed files selected in the cache, then reload the current
-        // server page. This removes completed files and fills the page with
-        // the next pending files without a browser refresh or losing the
-        // library/path choices held by this component.
-        failedIds.forEach(id => {
-          const failedFile = this.fileUiCache[id];
-          if (failedFile) failedFile.selected = true;
-        });
-        this.loadPage(this.currentPage);
+        this.handleFinalizeResult(result, this.progressCompletionHandled);
       },
       error: (err) => {
         const completionAlreadyReported = this.progressCompletionHandled;
         console.error('Error finalizing import:', err);
-        this.stopProgress();
         if (completionAlreadyReported) {
-          this.bookdropFileService.refresh();
-          this.loadPage(this.currentPage);
+          if (this.activeProgressId) this.recoverFinalizeResult(this.activeProgressId);
+        } else if (this.isUncertainFinalizeResponse(err) || (this.finalizeProgress && !this.finalizeProgress.complete
+          && (this.finalizeProgress.processed > 0 || this.finalizeProgress.phase === 'Moving books into their libraries'))) {
+          // Reverse proxies can close the long-running finalize response while
+          // the per-file server operation is still making progress. Keep polling
+          // and recover the detailed results when the server marks it complete.
+          this.finalizeRequestFailed = true;
+          this.changeDetector.markForCheck();
         } else {
+          this.stopProgress();
           this.messageService.add({
             severity: 'error',
             summary: this.t.translate('bookdrop.fileReview.toast.importFailedSummary'),
             detail: this.t.translate('bookdrop.fileReview.toast.importFailedDetail'),
           });
         }
-        this.saving = false;
       }
+    });
+  }
+
+  private isUncertainFinalizeResponse(error: {status?: number}): boolean {
+    // A dropped connection or gateway timeout does not tell us whether the
+    // server stopped processing. Trust the progress/result endpoints instead.
+    return error?.status === 0 || error?.status === 502 || error?.status === 503 || error?.status === 504;
+  }
+
+  private handleFinalizeResult(result: BookdropFinalizeResult, completionAlreadyReported: boolean): void {
+    this.stopProgress();
+    if (!completionAlreadyReported) {
+      this.messageService.add({
+        severity: 'success',
+        summary: this.t.translate('bookdrop.fileReview.toast.importCompleteSummary'),
+        detail: this.t.translate('bookdrop.fileReview.toast.importCompleteDetail'),
+      });
+    }
+
+    this.dialogLauncherService.openBookdropFinalizeResultDialog(result);
+
+    const failedIds = new Set(result.results
+      .filter(r => !r.success && r.fileId != null)
+      .map(r => r.fileId!));
+    const successfulIds = new Set(result.results
+      .filter(r => r.success && r.fileId != null)
+      .map(r => r.fileId!));
+
+    successfulIds.forEach(id => delete this.fileUiCache[id]);
+    this.bookdropFileService.refresh();
+    this.selectAllAcrossPages = false;
+    this.excludedFiles.clear();
+
+    if (completionAlreadyReported) {
+      this.loadPage(this.currentPage);
+      return;
+    }
+
+    failedIds.forEach(id => {
+      const failedFile = this.fileUiCache[id];
+      if (failedFile) failedFile.selected = true;
+    });
+    this.loadPage(this.currentPage);
+  }
+
+  private recoverFinalizeResult(progressId: string): void {
+    if (this.finalizeResultRecoveryStarted) return;
+    this.finalizeResultRecoveryStarted = true;
+    this.bookdropService.getFinalizeResult(progressId).subscribe({
+      next: result => this.handleFinalizeResult(result, true),
+      error: () => {
+        this.stopProgress();
+        this.bookdropFileService.refresh();
+        this.loadPage(this.currentPage);
+        this.messageService.add({
+          severity: 'warn',
+          summary: this.t.translate('bookdrop.fileReview.finalizeProgress.completedSummary'),
+          detail: this.t.translate('bookdrop.fileReview.finalizeProgress.resultsUnavailable'),
+        });
+      },
     });
   }
 
@@ -627,6 +656,9 @@ export class BookdropFileReviewComponent implements OnInit {
     this.processingAction = action;
     this.progressPollingError = false;
     this.progressCompletionHandled = false;
+    this.finalizeRequestFailed = false;
+    this.finalizeResultRecoveryStarted = false;
+    this.activeProgressId = progressId;
     this.finalizeProgress = {phase: action === 'delete' ? 'Preparing deletion' : 'Preparing import', processed: 0, total, succeeded: 0, failed: 0, complete: false, updatedAt: new Date().toISOString()};
     this.finalizeProgressPolling?.unsubscribe();
     this.finalizeProgressPolling = timer(0, 700).pipe(
@@ -655,6 +687,7 @@ export class BookdropFileReviewComponent implements OnInit {
               failed: progress.failed,
             }),
           });
+          if (this.finalizeRequestFailed) this.recoverFinalizeResult(progressId);
           this.changeDetector.markForCheck();
         }
       }
@@ -667,6 +700,9 @@ export class BookdropFileReviewComponent implements OnInit {
     this.processingAction = null;
     this.progressPollingError = false;
     this.progressCompletionHandled = false;
+    this.finalizeRequestFailed = false;
+    this.finalizeResultRecoveryStarted = false;
+    this.activeProgressId = undefined;
     this.finalizeProgressPolling?.unsubscribe();
     this.finalizeProgress = null;
     this.changeDetector.markForCheck();

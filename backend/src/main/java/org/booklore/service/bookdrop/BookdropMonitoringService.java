@@ -16,7 +16,9 @@ import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -34,7 +36,7 @@ public class BookdropMonitoringService implements SmartLifecycle {
     private WatchService watchService;
     private Thread watchThread;
     private volatile boolean running;
-    private WatchKey watchKey;
+    private final Map<WatchKey, Path> watchDirectories = new ConcurrentHashMap<>();
     private volatile boolean paused;
     private volatile boolean disabled;
     private final Lock monitorLock = new ReentrantLock();
@@ -67,16 +69,16 @@ public class BookdropMonitoringService implements SmartLifecycle {
         try {
             log.info("Starting bookdrop folder monitor: {}", bookdrop);
             this.watchService = FileSystems.getDefault().newWatchService();
-            this.watchKey = bookdrop.register(watchService,
-                    StandardWatchEventKinds.ENTRY_CREATE,
-                    StandardWatchEventKinds.ENTRY_DELETE);
             this.running = true;
             this.paused = false;
+            registerBookdropTree(bookdrop);
             this.watchThread = new Thread(this::processEvents, "BookdropFolderWatcher");
             this.watchThread.setDaemon(true);
             this.watchThread.start();
             this.disabled = false;
         } catch (IOException e) {
+            this.running = false;
+            watchDirectories.clear();
             log.warn("Failed to start bookdrop folder monitor. Bookdrop monitoring is disabled.", e);
             this.disabled = true;
         }
@@ -107,6 +109,7 @@ public class BookdropMonitoringService implements SmartLifecycle {
                 log.error("Error closing WatchService", e);
             }
         }
+        watchDirectories.clear();
         log.info("Stopped bookdrop folder monitor");
         callback.run();
     }
@@ -126,10 +129,8 @@ public class BookdropMonitoringService implements SmartLifecycle {
         monitorLock.lock();
         try {
             if (!paused) {
-                if (watchKey != null) {
-                    watchKey.cancel();
-                    watchKey = null;
-                }
+                watchDirectories.keySet().forEach(WatchKey::cancel);
+                watchDirectories.clear();
                 paused = true;
                 log.info("Bookdrop monitoring paused.");
             } else {
@@ -145,13 +146,12 @@ public class BookdropMonitoringService implements SmartLifecycle {
         monitorLock.lock();
         try {
             if (paused) {
+                paused = false;
                 try {
-                    watchKey = bookdrop.register(watchService,
-                            StandardWatchEventKinds.ENTRY_CREATE,
-                            StandardWatchEventKinds.ENTRY_DELETE);
-                    paused = false;
+                    registerBookdropTree(bookdrop);
                     log.info("Bookdrop monitoring resumed.");
                 } catch (IOException e) {
+                    paused = true;
                     log.error("Error reregistering bookdrop folder during resume", e);
                 }
             } else {
@@ -195,7 +195,7 @@ public class BookdropMonitoringService implements SmartLifecycle {
 
             for (WatchEvent<?> event : key.pollEvents()) {
                 try {
-                    processEvent(event);
+                    processEvent(watchDirectories.getOrDefault(key, bookdrop), event);
                 } catch (Exception e) {
                     log.error("Failed to process {} event", event.kind(), e);
                 }
@@ -203,22 +203,23 @@ public class BookdropMonitoringService implements SmartLifecycle {
 
             boolean valid = key.reset();
             if (!valid) {
+                watchDirectories.remove(key);
                 log.warn("WatchKey is no longer valid");
-                break;
             }
         }
     }
 
-    private void processEvent(WatchEvent<?> event) {
+    private void processEvent(Path watchedDirectory, WatchEvent<?> event) {
         WatchEvent.Kind<?> kind = event.kind();
 
         if (kind == StandardWatchEventKinds.OVERFLOW) {
-            log.warn("Overflow event detected");
+            log.warn("Bookdrop watch event overflow detected; rescanning the folder to recover missed files");
+            scanExistingBookdropFiles();
             return;
         }
 
         if (event.context() instanceof Path context) {
-            Path fullPath = bookdrop.resolve(context);
+            Path fullPath = watchedDirectory.resolve(context);
 
             log.info("Detected {} event on: {}", kind.name(), fullPath);
 
@@ -248,7 +249,7 @@ public class BookdropMonitoringService implements SmartLifecycle {
         scanExistingBookdropFiles();
     }
 
-    private static class BookdropFileVisitor implements FileVisitor<Path> {
+    private class BookdropFileVisitor implements FileVisitor<Path> {
         @Getter
         private final Set<Path> visitedFiles = new HashSet<>();
 
@@ -258,6 +259,7 @@ public class BookdropMonitoringService implements SmartLifecycle {
             if (!Files.isReadable(path)) {
                 return FileVisitResult.SKIP_SUBTREE;
             }
+            registerDirectory(path);
 
             return FileVisitResult.CONTINUE;
         }
@@ -322,6 +324,24 @@ public class BookdropMonitoringService implements SmartLifecycle {
         return List.copyOf(visitor.getVisitedFiles());
     }
 
+    private void registerBookdropTree(Path root) throws IOException {
+        Files.walkFileTree(root, new BookdropFileVisitor());
+        log.info("Registered Bookdrop folder watches recursively under {}", root);
+    }
+
+    private void registerDirectory(Path directory) {
+        if (watchService == null || paused || !running) return;
+        try {
+            WatchKey key = directory.register(watchService,
+                    StandardWatchEventKinds.ENTRY_CREATE,
+                    StandardWatchEventKinds.ENTRY_DELETE,
+                    StandardWatchEventKinds.ENTRY_MODIFY);
+            watchDirectories.put(key, directory);
+        } catch (IOException e) {
+            log.warn("Could not watch Bookdrop directory: {}", directory, e);
+        }
+    }
+
     private void scanExistingBookdropFiles() {
         List<Path> supportedFiles = getSupportedBookdropFiles(bookdrop);
 
@@ -332,9 +352,14 @@ public class BookdropMonitoringService implements SmartLifecycle {
                     .toList();
             List<String> knownFilePaths = bookdropFileRepository.findAllFilePathsIn(supportedFilePaths);
             Set<String> knownPaths = knownFilePaths == null ? Set.of() : new HashSet<>(knownFilePaths);
-
-            supportedFilePaths.stream()
+            List<String> newPaths = supportedFilePaths.stream()
                     .filter(path -> !knownPaths.contains(path))
+                    .toList();
+
+            log.info("Bookdrop scan found {} supported file(s): {} already tracked, {} new to process",
+                    supportedFilePaths.size(), knownPaths.size(), newPaths.size());
+
+            newPaths.stream()
                     .map(Path::of)
                     .forEach(path -> {
                         log.info("Found existing supported file: {}", path);

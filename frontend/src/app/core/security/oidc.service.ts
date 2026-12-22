@@ -4,6 +4,11 @@ import {firstValueFrom, Observable} from 'rxjs';
 import {API_CONFIG} from '../config/api-config';
 import {AppSettingsService} from '../../shared/service/app-settings.service';
 
+interface OidcStart {
+  state: string;
+  authorizationEndpoint?: string;
+}
+
 interface OidcPkceState {
   codeVerifier: string;
   state: string;
@@ -69,11 +74,11 @@ export class OidcService {
       });
   }
 
-  async fetchState(): Promise<string> {
+  async fetchState(): Promise<OidcStart> {
     const response = await firstValueFrom(
-      this.http.get<{state: string}>(`${API_CONFIG.BASE_URL}/api/v1/auth/oidc/state`)
+      this.http.get<OidcStart>(`${API_CONFIG.BASE_URL}/api/v1/auth/oidc/state`)
     );
-    return response.state;
+    return response;
   }
 
   exchangeCode(code: string, codeVerifier: string, nonce: string, state: string): Observable<OidcTokenResponse> {

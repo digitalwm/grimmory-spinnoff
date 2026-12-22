@@ -122,11 +122,12 @@ describe('OidcService', () => {
 
   it('fetches the backend-generated OIDC state token', async () => {
     const {service, http} = createService();
-    http.get.mockReturnValue(of({state: 'server-state'}));
+    const start = {state: 'server-state', authorizationEndpoint: 'https://issuer.example/authorize'};
+    http.get.mockReturnValue(of(start));
 
     const statePromise = service.fetchState();
 
-    await expect(statePromise).resolves.toBe('server-state');
+    await expect(statePromise).resolves.toEqual(start);
     expect(http.get).toHaveBeenCalledWith(`${API_CONFIG.BASE_URL}/api/v1/auth/oidc/state`);
   });
 
