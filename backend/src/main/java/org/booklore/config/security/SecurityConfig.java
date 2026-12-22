@@ -262,7 +262,7 @@ public class SecurityConfig {
     public SecurityFilterChain jwtApiSecurityChain(HttpSecurity http, UserRepository users,
                                                      BookLoreUserTransformer transformer,
                                                      DefaultSettingInitializer defaults) throws Exception {
-        var importer = new CalibreImporterFilter(env.getProperty("CALIBRE_IMPORTER_PEER", ""), users, transformer, defaults);
+        var importer = new GrimmoryImporterFilter(env.getProperty("GRIMMORY_IMPORTER_PEER", ""), users, transformer, defaults);
         var parser = new PathPatternParser();
         final List<PathPattern> matchPatterns = Stream.of(
                 "/api/**",

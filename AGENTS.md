@@ -9,7 +9,7 @@ is https://github.com/digitalwm/grimmory-spinnoff, with `main` as its default br
 - Check upstream changes when requested. Review them on an integration branch, run
   relevant checks, and merge only selected, verified changes. Do not automatically
   replace local improvements with upstream code or enable scheduled merges.
-- Application code, `calibre-importer/`, and `deploy/spinnoff/` belong in this repository.
+- Application code, `grimmory-importer/`, and `deploy/spinnoff/` belong in this repository.
 - Keep credentials, `.env` files, books, database files, importer state, and private
   operational diagnostics out of Git. `.env.example` files contain placeholders only.
 - Deployment instructions and the upstream integration procedure are in `FORK.md`.

@@ -29,6 +29,19 @@ BASE_DIR = Path("/app")
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 APP_PORT = int(os.environ.get("APP_PORT", "8090"))
+ASSESSMENT = "/api/internal/library-tools/identity-assessment"
+
+
+def allowed_ingress(peer, method, path, user):
+    """Only trust the socket peer. The gateway must overwrite the identity header."""
+    if path.startswith("/api/internal/"):
+        return (path == ASSESSMENT and method == "POST"
+                and peer == os.environ.get("GRIMMORY_SERVER_PEER"))
+    return (peer == os.environ.get("GRIMMORY_GATEWAY_PEER")
+            and bool(user) and user == os.environ.get("GRIMMORY_GATEWAY_USER")
+            and method in {"GET", "POST", "DELETE"})
+
+
 RUN_LOCK = threading.Lock()
 STATE_LOCK = threading.Lock()
 DEFAULT_MAX_UPDATES = 25
@@ -255,7 +268,7 @@ def parse_json_body(raw_body: bytes) -> dict:
 
 def app_context() -> dict:
     return {
-        "service": "grimmory-library-worker",
+        "service": "grimmory-importer",
         "grimmory_repair": grimmory_config_status(),
         "active_run": snapshot_run(),
     }
@@ -266,7 +279,16 @@ def render_index() -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "grimmory-metadata-fix/1.0"
+    server_version = "grimmory-importer/1.0"
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        if not allowed_ingress(self.client_address[0], self.command, urlparse(self.path).path,
+                               self.headers.get("X-Importer-User")):
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return False
+        return True
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -394,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
-        if parsed.path == "/api/internal/library-tools/identity-assessment":
+        if parsed.path == ASSESSMENT:
             configured_key = os.environ.get("LIBRARY_TOOLS_API_KEY", "")
             supplied_key = self.headers.get("X-Library-Tools-Key", "")
             if not configured_key or not hmac.compare_digest(configured_key, supplied_key):
@@ -407,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
         raw_body = self.rfile.read(content_length) if content_length else b""
         body = parse_json_body(raw_body)
 
-        if parsed.path == "/api/internal/library-tools/identity-assessment":
+        if parsed.path == ASSESSMENT:
             try:
                 result = identify_duplicate_group(body.get("books"))
                 status = HTTPStatus.OK if result.get("ok") else HTTPStatus.BAD_GATEWAY

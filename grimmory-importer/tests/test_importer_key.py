@@ -30,5 +30,5 @@ class ImporterKeyTests(unittest.TestCase):
             response.headers = {"Content-Type": "application/json"}
             self.assertEqual(repair._fetch_book_detail("a" * 64, 1), {"id": 1})
             send.assert_called_once()
-            self.assertEqual(send.call_args.args[0].get_header("Authorization"), "Calibre " + "a" * 64)
+            self.assertEqual(send.call_args.args[0].get_header("Authorization"), "GrimmoryImporter " + "a" * 64)
             self.assertIsNone(repair._NoRedirect().redirect_request(None, None, 302, "", {}, "https://other.invalid/"))

@@ -80,7 +80,7 @@ class AuthenticationServiceTest {
         var settings = new AppSettings();
         settings.setOidcForceOnlyMode(true);
         when(appSettingService.getAppSettings()).thenReturn(settings);
-        for (String username : new String[]{"admin", "regularuser", "unknown", "calibre-importer"}) {
+        for (String username : new String[]{"admin", "regularuser", "unknown", "grimmory-importer"}) {
             var request = new UserLoginRequest();
             request.setUsername(username);
             request.setPassword("unused");

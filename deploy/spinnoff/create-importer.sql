@@ -5,11 +5,11 @@ DELIMITER //
 BEGIN NOT ATOMIC
     IF @key_digest IS NULL OR @key_digest NOT REGEXP '^[0-9a-f]{64}$'
        OR NOT EXISTS (SELECT 1 FROM library WHERE id=@library_id)
-       OR EXISTS (SELECT 1 FROM users WHERE username='calibre-importer') THEN
+       OR EXISTS (SELECT 1 FROM users WHERE username='grimmory-importer') THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Check verifier, library and existing accounts';
     END IF;
     INSERT INTO users (username, name, password_hash, is_default_password, provisioning_method)
-        VALUES ('calibre-importer', 'Calibre importer', CONCAT('!calibre:', @key_digest), 0, 'REMOTE');
+        VALUES ('grimmory-importer', 'Grimmory Importer', CONCAT('!importer:', @key_digest), 0, 'REMOTE');
     SET @importer_id = LAST_INSERT_ID();
     INSERT INTO user_permissions (user_id, permission_admin, permission_email_book, permission_edit_metadata,
         permission_delete_book, permission_access_task_manager, permission_bulk_auto_fetch_metadata)

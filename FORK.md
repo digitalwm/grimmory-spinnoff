@@ -17,7 +17,7 @@ The upstream license, notices, original authorship, and full commit history are 
   proposals fall back to embedded metadata.
 - Administrator catalogue reconciliation for duplicate records sharing one registered file,
   with explicit previews, preserved reading data, and durable receipts.
-- The custom `calibre-importer/` application, including consolidation and repair tools.
+- The custom `grimmory-importer/` application, including consolidation and repair tools.
 - `deploy/spinnoff/` Compose configuration, environment template, and MariaDB tuning.
 
 The metadata completeness score remains a measure of populated fields, not identity
@@ -205,7 +205,7 @@ docker compose --project-directory . -f deploy/spinnoff/docker-compose.yml up -d
 ```
 
 The environment template sets `GRIMMORY_SOURCE=.` for this checkout layout. Grimmory
-is served on port 6060 and the importer on port 8090. Create the administrator and library first, then enroll the importer as described below. The importer writes
+is served on port 6060. Grimmory Importer listens privately on port 8090. Create the administrator and library first, then enroll the importer as described below. The importer writes
 to its configured BookDrop and source-library mounts when import or consolidation
 operations are requested; select those paths deliberately.
 
@@ -232,10 +232,20 @@ sudo install -d -m 0700 /etc/core-grimmory
 compose=(sudo docker compose --project-directory . -f deploy/spinnoff/docker-compose.yml)
 sudo python3 -IB deploy/spinnoff/importer-key.py --library 1 --file /etc/core-grimmory/importer.key |
   "${compose[@]}" exec -T mariadb sh -c 'export MYSQL_PWD="$MYSQL_PASSWORD"; exec mariadb --skip-reconnect -u"$MYSQL_USER" "$MYSQL_DATABASE"'
-"${compose[@]}" up -d --build --no-deps calibre-importer
+"${compose[@]}" up -d --build --no-deps grimmory-importer
 ```
 
-The importer receives the raw key through a read-only Compose secret. Remove the former admin username and password from the deployment environment. Keep the key and backups private. The service identity has a non-password verifier and no OIDC mapping. It can read the book list and details, edit metadata, request metadata refreshes for selected books and delete selected books. The API filter checks the key and direct peer address and rejects other routes. Keep `CALIBRE_IMPORTER_PEER` aligned with the importer's fixed address. No user JWT or refresh token is issued. Treat the importer interface and Docker network as privileged. The internal HTTP connection carries the key and the importer can delete books. Do not publish this interface to untrusted clients.
+The importer receives the raw key through a read-only Compose secret. Remove the former admin username and password from the deployment environment. Keep the key and backups private. The service identity has a non-password verifier and no OIDC mapping. It can read the book list and details, edit metadata, request metadata refreshes for selected books and delete selected books. The API filter checks the key and direct peer address and rejects other routes. Keep `GRIMMORY_IMPORTER_PEER` aligned with the importer's fixed address. No user JWT or refresh token is issued. Treat both Docker bridges as privileged. The internal HTTP connection carries the key and the importer can delete books.
+
+### Grimmory Importer web access
+
+Leave host port 8090 unpublished. Without a trusted gateway address and owner username the web interface denies every request. Connect a TLS reverse proxy and the importer to a dedicated isolated bridge with fixed addresses. Configure both settings on the importer.
+
+- Set `GRIMMORY_GATEWAY_PEER` to the gateway socket address on that bridge and `GRIMMORY_GATEWAY_USER` to the exact authorized username. Require SSO and MFA on every UI and API route. The proxy must discard client identity headers, replace `X-Importer-User` with the verified username, strip authorization, cookies and `X-Library-Tools-Key`, reject cross-origin writes, serve `/sso-logout` and deny `/api/internal/`.
+- Set `GRIMMORY_SERVER_PEER` to the Grimmory application's private address. On the original project network it may only POST to `/api/internal/library-tools/identity-assessment` with the shared Library Tools key. That credential is separate from the importer secret mounted above.
+- Keep the Calibre tools in the image. Metadata editing and document conversion still use them. Watchtower ignores this local build. Build and verify the importer and application together after integration changes.
+
+For an upgrade from the original dedicated importer, back up first, check for active repairs and imports and stop the old worker. Run [rename-importer.sql](deploy/spinnoff/rename-importer.sql) once with the same batch client used above instead of creating another user. It retains the account ID, verifier digest, permissions and library mapping. Rename any source link and project overrides, preserve the existing configuration volume and data binds, update any per-container egress allowlist and remove direct LAN access. Deploy the two matching images. Verify signed-out redirects, owner access, missing-key rejection and a read-only catalog request before retiring the stopped container.
 
 An existing host should preserve its local Compose overrides, volume mappings and secret path. Verify the login, read-only importer list and detail requests, and BookDrop button order after deployment. Exercise writes on disposable data only. Keep the previous image pair and matching configuration for recovery.
 
@@ -247,7 +257,7 @@ The existing host remains `/docker-sites/grimmory` as the Compose project direct
 with this repository at `/docker-sites/grimmory/grimmory`:
 
 - `docker-compose.yml` links to `grimmory/deploy/spinnoff/docker-compose.yml`.
-- `calibre-importer` links to the canonical `grimmory/calibre-importer` source.
+- `grimmory-importer` links to the canonical `grimmory/grimmory-importer` source.
 - `.env`, `data/`, `mariadb/config/databases/`, logs, books, import state, and private
   diagnostic receipts remain local and are not part of the repository.
 - The installed MariaDB configuration is under `mariadb/config/custom.cnf` and
@@ -323,7 +333,7 @@ own attribution and history. See `AI_POLICY.md` for the retained contribution po
 The duplicate list can ask the configured language model to compare between two
 and six selected PDF/EPUB records. Grimmory's admin-only API selects their primary
 files and sends current catalogue details plus up to ten opening PDF pages or EPUB
-spine sections to the Calibre importer over the private Compose network. The
+spine sections to the Grimmory Importer over the private Compose network. The
 importer calls the configured OpenAI-compatible model endpoint and returns suggested
 identities with page/section excerpts. It never writes metadata or merges records.
 The internal endpoint uses a private service key; the model key stays in the

@@ -101,7 +101,7 @@ def _http_json(
     if token:
         if not url.startswith(GRIMMORY_BASE_URL + "/api/v1/"):
             raise ValueError("Unexpected importer destination")
-        headers["Authorization"] = f"Calibre {token}"
+        headers["Authorization"] = f"GrimmoryImporter {token}"
     if body is not None:
         payload = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"

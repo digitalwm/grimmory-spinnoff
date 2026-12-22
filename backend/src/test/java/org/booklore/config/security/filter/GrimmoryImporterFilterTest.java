@@ -25,42 +25,42 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class CalibreImporterFilterTest {
+class GrimmoryImporterFilterTest {
     private final UserRepository users = mock(UserRepository.class);
     private final BookLoreUserTransformer transformer = mock(BookLoreUserTransformer.class);
     private final DefaultSettingInitializer defaults = mock(DefaultSettingInitializer.class);
-    private final CalibreImporterFilter filter = new CalibreImporterFilter("192.0.2.5", users, transformer, defaults);
+    private final GrimmoryImporterFilter filter = new GrimmoryImporterFilter("192.0.2.5", users, transformer, defaults);
     private final String key = "a".repeat(64);
 
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
 
     @Test void onlyImporterOperationsAreAllowed() {
-        assertTrue(CalibreImporterFilter.allowed("GET", "/api/v1/app/books"));
-        assertTrue(CalibreImporterFilter.allowed("GET", "/api/v1/books/12"));
-        assertTrue(CalibreImporterFilter.allowed("DELETE", "/api/v1/books"));
-        assertTrue(CalibreImporterFilter.allowed("PUT", "/api/v1/books/12/metadata"));
-        assertTrue(CalibreImporterFilter.allowed("POST", "/api/v1/tasks/start"));
-        assertFalse(CalibreImporterFilter.allowed("GET", "/api/v1/books/12/download"));
-        assertFalse(CalibreImporterFilter.allowed("PUT", "/api/v1/settings"));
-        assertFalse(CalibreImporterFilter.allowed("GET", "/api/v1/users"));
+        assertTrue(GrimmoryImporterFilter.allowed("GET", "/api/v1/app/books"));
+        assertTrue(GrimmoryImporterFilter.allowed("GET", "/api/v1/books/12"));
+        assertTrue(GrimmoryImporterFilter.allowed("DELETE", "/api/v1/books"));
+        assertTrue(GrimmoryImporterFilter.allowed("PUT", "/api/v1/books/12/metadata"));
+        assertTrue(GrimmoryImporterFilter.allowed("POST", "/api/v1/tasks/start"));
+        assertFalse(GrimmoryImporterFilter.allowed("GET", "/api/v1/books/12/download"));
+        assertFalse(GrimmoryImporterFilter.allowed("PUT", "/api/v1/settings"));
+        assertFalse(GrimmoryImporterFilter.allowed("GET", "/api/v1/users"));
     }
 
     @Test void tasksMustOnlyRefreshSelectedBooks() {
         var options = MetadataRefreshRequest.builder().refreshType(MetadataRefreshRequest.RefreshType.BOOKS).build();
         var task = TaskCreateRequest.builder().taskType(TaskType.REFRESH_METADATA_MANUAL).options(options).build();
-        assertFalse(CalibreImporterFilter.allowedTask(task));
+        assertFalse(GrimmoryImporterFilter.allowedTask(task));
         options.setBookIds(Set.of(1L, 2L));
-        assertTrue(CalibreImporterFilter.allowedTask(task));
+        assertTrue(GrimmoryImporterFilter.allowedTask(task));
         options.setRefreshType(MetadataRefreshRequest.RefreshType.LIBRARY);
-        assertFalse(CalibreImporterFilter.allowedTask(task));
+        assertFalse(GrimmoryImporterFilter.allowedTask(task));
         task.setTaskType(null);
-        assertFalse(CalibreImporterFilter.allowedTask(task));
+        assertFalse(GrimmoryImporterFilter.allowedTask(task));
     }
 
     private MockHttpServletRequest request(String secret) {
         var request = new MockHttpServletRequest("GET", "/api/v1/app/books");
         request.setRemoteAddr("192.0.2.5");
-        request.addHeader("Authorization", "Calibre " + secret);
+        request.addHeader("Authorization", "GrimmoryImporter " + secret);
         return request;
     }
 
@@ -80,10 +80,10 @@ class CalibreImporterFilterTest {
 
     @Test void requiresCorrectVerifierAndNonAdminIdentity() throws Exception {
         var verifier = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(key.getBytes()));
-        var account = BookLoreUserEntity.builder().id(4L).username("calibre-importer")
-                .passwordHash("!calibre:" + verifier).provisioningMethod(ProvisioningMethod.REMOTE)
+        var account = BookLoreUserEntity.builder().id(4L).username("grimmory-importer")
+                .passwordHash("!importer:" + verifier).provisioningMethod(ProvisioningMethod.REMOTE)
                 .permissions(new UserPermissionsEntity()).build();
-        when(users.findByUsername("calibre-importer")).thenReturn(Optional.of(account));
+        when(users.findByUsername("grimmory-importer")).thenReturn(Optional.of(account));
         when(users.findByIdWithDetails(4L)).thenReturn(Optional.of(account));
         var principal = new BookLoreUser();
         principal.setId(4L);

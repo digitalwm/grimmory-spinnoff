@@ -2,7 +2,7 @@ package org.booklore.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.booklore.config.security.filter.CalibreImporterFilter;
+import org.booklore.config.security.filter.GrimmoryImporterFilter;
 import org.booklore.model.dto.TaskInfo;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
@@ -56,7 +56,7 @@ public class TaskController {
     @PreAuthorize("@securityUtil.canAccessTaskManager() or @securityUtil.isAdmin()")
     public ResponseEntity<TaskCreateResponse> startTask(@RequestBody TaskCreateRequest request) {
         if (SecurityContextHolder.getContext().getAuthentication() instanceof PreAuthenticatedAuthenticationToken
-                && !CalibreImporterFilter.allowedTask(request)) {
+                && !GrimmoryImporterFilter.allowedTask(request)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         TaskCreateResponse response = service.runAsUser(request);

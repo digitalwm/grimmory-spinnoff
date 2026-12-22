@@ -33,7 +33,7 @@ public class LibraryToolsService {
     private final BookRepository bookRepository;
     private final PlatformTransactionManager transactionManager;
     @Value("${LIBRARY_TOOLS_API_KEY:}") private String internalApiKey;
-    @Value("${library-tools.importer-url:http://calibre-importer:8090}") private String importerUrl;
+    @Value("${library-tools.importer-url:http://grimmory-importer:8090}") private String importerUrl;
 
     public Map<String, Object> identify(List<Long> bookIds) {
         if (internalApiKey == null || internalApiKey.isBlank())

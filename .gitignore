@@ -62,6 +62,6 @@ backend/src/main/resources/application-local.yaml
 .env
 .env.*
 !.env.example
-calibre-importer/state/
+grimmory-importer/state/
 __pycache__/
 *.py[cod]

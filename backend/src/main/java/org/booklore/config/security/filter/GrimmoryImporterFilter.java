@@ -26,9 +26,9 @@ import java.util.regex.Pattern;
 
 /** Direct importer requests only. No password, JWT, refresh token or browser session. */
 @RequiredArgsConstructor
-public final class CalibreImporterFilter extends OncePerRequestFilter {
-    private static final String SCHEME = "Calibre ";
-    private static final String ACCOUNT = "calibre-importer";
+public final class GrimmoryImporterFilter extends OncePerRequestFilter {
+    private static final String SCHEME = "GrimmoryImporter ";
+    private static final String ACCOUNT = "grimmory-importer";
     private static final Pattern KEY = Pattern.compile("[0-9a-f]{64}");
     private final String peer;
     private final UserRepository users;
@@ -70,7 +70,7 @@ public final class CalibreImporterFilter extends OncePerRequestFilter {
     private static byte[] verifier(String key) {
         try {
             var digest = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.US_ASCII));
-            return ("!calibre:" + HexFormat.of().formatHex(digest)).getBytes(StandardCharsets.US_ASCII);
+            return ("!importer:" + HexFormat.of().formatHex(digest)).getBytes(StandardCharsets.US_ASCII);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
