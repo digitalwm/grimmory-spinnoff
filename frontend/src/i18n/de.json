@@ -1326,13 +1326,12 @@
       "error": "Die OIDC-Verbindung konnte nicht getestet werden."
     },
     "oidcOnly": {
+      "strictDescription": "Alle Benutzer werden zum OIDC-Anbieter weitergeleitet. Lokale Anmeldung und Anmeldung per HTTP-Header sind auch für Administratoren deaktiviert.",
+      "strictHint": "Prüfen Sie vor der Aktivierung den Administratorzugang über OIDC.",
       "sectionTitle": "",
-      "sectionDesc": "Wenn diese Option aktiviert ist, wird die lokale Anmeldung ausgeblendet und Benutzer werden automatisch zum OIDC-Anbieter weitergeleitet. Administratoren können weiterhin über /login?local=true auf die lokale Anmeldung zugreifen.",
       "label": "",
       "enabled": "Aktiviert",
       "disabled": "Deaktiviert",
-      "description": "Deaktivieren Sie die lokale Anmeldung für alle Benutzer und leiten Sie automatisch zu OIDC weiter. Administratoren können sich weiterhin lokal über die Backdoor-URL anmelden.",
-      "backdoorHint": "Administrator-Backdoor: Bitte rufen Sie /login?local=true auf, um die lokale Anmeldung zu verwenden.",
       "saved": "",
       "error": ""
     },

@@ -131,10 +131,7 @@ public class AuthenticationService {
     @Transactional
     public ResponseEntity<AccessTokenDto> loginUser(UserLoginRequest loginRequest) {
         if (appSettingService.getAppSettings().isOidcForceOnlyMode()) {
-            BookLoreUserEntity oidcCheckUser = userRepository.findByUsername(loginRequest.getUsername()).orElse(null);
-            if (oidcCheckUser == null || !oidcCheckUser.getPermissions().isPermissionAdmin()) {
-                throw ApiError.OIDC_ONLY_MODE.createException();
-            }
+            throw ApiError.OIDC_ONLY_MODE.createException();
         }
 
         String ip = RequestUtils.getCurrentRequest().getRemoteAddr();
@@ -168,6 +165,9 @@ public class AuthenticationService {
 
     @Transactional
     public ResponseEntity<AccessTokenDto> loginRemote(String name, String username, String email, String groups) {
+        if (appSettingService.getAppSettings().isOidcForceOnlyMode()) {
+            throw ApiError.OIDC_ONLY_MODE.createException();
+        }
         if (username == null || username.isEmpty()) {
             throw ApiError.GENERIC_BAD_REQUEST.createException("Remote-User header is missing");
         }

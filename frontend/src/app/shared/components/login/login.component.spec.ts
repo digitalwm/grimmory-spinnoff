@@ -133,7 +133,12 @@ describe('LoginComponent', () => {
     expect(component.showLocalLogin).toBe(true);
   });
 
-  it('auto-redirects to OIDC in force-only mode when there is no local override or callback error', async () => {
+  it('never shows the password form on OIDC errors or local login links in forced mode', () => {
+    configureComponent({local: 'true', oidcError: 'exchange_failed'}, {oidcForceOnlyMode: true});
+    expect(component.showLocalLogin).toBe(false);
+  });
+
+  it('auto-redirects to OIDC in force-only mode without a callback error', async () => {
     configureComponent({}, {oidcForceOnlyMode: true}, false);
     const loginWithOidcSpy = vi.spyOn(component, 'loginWithOidc').mockResolvedValue(undefined);
 

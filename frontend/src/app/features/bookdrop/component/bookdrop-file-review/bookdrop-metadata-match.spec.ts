@@ -1,5 +1,6 @@
 import {ChangeDetectorRef, DestroyRef, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {of} from 'rxjs';
 import {FormControl, FormGroup} from '@angular/forms';
 import {ActivatedRoute} from '@angular/router';
 import {TranslocoService} from '@jsverse/transloco';
@@ -77,4 +78,28 @@ it.each([
   expect(row.metadataForm.get('title')?.value).toBe('Fetched title');
   expect(row.metadataForm.get('thumbnailUrl')?.value).toBe(expected);
   expect(row.copiedFields['thumbnailUrl']).toBe(copied);
+});
+
+it('retries only selected unmatched rows on this page and stops on provider failure', () => {
+  const component = TestBed.runInInjectionContext(() => new BookdropFileReviewComponent());
+  const retryMetadata = vi.fn().mockReturnValueOnce(of('NO_MATCH')).mockReturnValueOnce(of('PROVIDER_ERROR'));
+  Object.assign(TestBed.inject(BookdropService), {retryMetadata});
+  Object.assign(TestBed.inject(MessageService), {add: vi.fn()});
+  const loadPage = vi.fn();
+  Object.assign(component, {loadPage});
+  component.bookdropFileUis = [
+    {selected: false, file: {id: 1}},
+    {selected: true, file: {id: 2, fetchedMetadata: {title: 'Already matched'}}},
+    {selected: true, file: {id: 3}},
+    {selected: true, file: {id: 4}},
+    {selected: true, file: {id: 5}},
+  ] as BookdropFileUI[];
+  component.selectAllAcrossPages = true;
+  component.retrySelectedMetadata();
+  expect(retryMetadata).not.toHaveBeenCalled();
+  component.selectAllAcrossPages = false;
+  component.retrySelectedMetadata();
+  expect(retryMetadata.mock.calls).toEqual([[3], [4]]);
+  expect(component.retryingMetadata()).toBe(false);
+  expect(loadPage).toHaveBeenCalledOnce();
 });

@@ -76,69 +76,20 @@ class AuthenticationServiceTest {
     }
 
     @Test
-    void loginUser_oidcOnlyMode_throwsForNonAdminUser() {
-        var appSettings = new AppSettings();
-        appSettings.setOidcForceOnlyMode(true);
-        when(appSettingService.getAppSettings()).thenReturn(appSettings);
-
-        var permissions = UserPermissionsEntity.builder().permissionAdmin(false).build();
-        var user = BookLoreUserEntity.builder().username("regularuser").permissions(permissions).build();
-        when(userRepository.findByUsername("regularuser")).thenReturn(Optional.of(user));
-
-        var request = new UserLoginRequest();
-        request.setUsername("regularuser");
-        request.setPassword("password");
-
-        assertThatThrownBy(() -> authenticationService.loginUser(request))
-                .isInstanceOf(APIException.class)
-                .hasMessageContaining("Local login is disabled");
-    }
-
-    @Test
-    void loginUser_oidcOnlyMode_throwsForUnknownUser() {
-        var appSettings = new AppSettings();
-        appSettings.setOidcForceOnlyMode(true);
-        when(appSettingService.getAppSettings()).thenReturn(appSettings);
-        when(userRepository.findByUsername("unknown")).thenReturn(Optional.empty());
-
-        var request = new UserLoginRequest();
-        request.setUsername("unknown");
-        request.setPassword("password");
-
-        assertThatThrownBy(() -> authenticationService.loginUser(request))
-                .isInstanceOf(APIException.class)
-                .hasMessageContaining("Local login is disabled");
-    }
-
-    @Test
-    void loginUser_oidcOnlyMode_allowsAdminUser() {
-        var appSettings = new AppSettings();
-        appSettings.setOidcForceOnlyMode(true);
-        when(appSettingService.getAppSettings()).thenReturn(appSettings);
-
-        var permissions = UserPermissionsEntity.builder().permissionAdmin(true).build();
-        var user = BookLoreUserEntity.builder()
-                .id(1L)
-                .username("admin")
-                .passwordHash("$2a$10$hashedpassword")
-                .permissions(permissions)
-                .build();
-
-        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches(anyString(), anyString())).thenReturn(true);
-        when(jwtUtils.generateAccessToken(user)).thenReturn("access-token");
-        when(refreshTokenService.createRefreshToken(any(BookLoreUserEntity.class))).thenReturn("refresh-token");
-
-        var request = new UserLoginRequest();
-        request.setUsername("admin");
-        request.setPassword("password");
-
-        ResponseEntity<AccessTokenDto> response = authenticationService.loginUser(request);
-
-        assertThat(response.getStatusCode().value()).isEqualTo(200);
-        assertThat(response.getBody()).isNotNull();
-        assertThat(response.getBody().getAccessToken()).isEqualTo("access-token");
-        assertThat(response.getBody().getRefreshToken()).isEqualTo("refresh-token");
+    void oidcOnlyMode_rejectsLocalAndHeaderLoginBeforeCheckingAnyCredentials() {
+        var settings = new AppSettings();
+        settings.setOidcForceOnlyMode(true);
+        when(appSettingService.getAppSettings()).thenReturn(settings);
+        for (String username : new String[]{"admin", "regularuser", "unknown", "calibre-importer"}) {
+            var request = new UserLoginRequest();
+            request.setUsername(username);
+            request.setPassword("unused");
+            assertThatThrownBy(() -> authenticationService.loginUser(request))
+                    .isInstanceOf(APIException.class).hasMessageContaining("Local login is disabled");
+            assertThatThrownBy(() -> authenticationService.loginRemote("name", username, null, null))
+                    .isInstanceOf(APIException.class).hasMessageContaining("Local login is disabled");
+        }
+        org.mockito.Mockito.verifyNoInteractions(userRepository, passwordEncoder, jwtUtils, refreshTokenService);
     }
 
     @Test

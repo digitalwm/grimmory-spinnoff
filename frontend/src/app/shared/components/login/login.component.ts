@@ -50,10 +50,10 @@ export class LoginComponent implements OnInit {
 
     if (publicSettings.oidcForceOnlyMode) {
       this.route.queryParams.pipe(take(1)).subscribe(params => {
-        const isLocalMode = params['local'] === 'true';
+        this.showLocalLogin = false;
         const hasOidcError = !!params['oidcError'];
 
-        if (!isLocalMode && !hasOidcError) {
+        if (!hasOidcError) {
           this.handleAutoRedirect();
         }
       });
@@ -182,7 +182,7 @@ export class LoginComponent implements OnInit {
       console.error('OIDC login initiation failed:', error);
       sessionStorage.removeItem('oidc_redirect_count');
       this.errorMessage = this.translocoService.translate('auth.login.oidcErrors.providerUnreachable');
-      this.showLocalLogin = !this.oidcOnlyAutoRedirect;
+      this.showLocalLogin = !this.oidcOnlyAutoRedirect && !this.appSettingsService.publicAppSettings()?.oidcForceOnlyMode;
       this.isOidcLoginInProgress = false;
     }
   }

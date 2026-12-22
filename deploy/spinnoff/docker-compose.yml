@@ -16,6 +16,7 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - DATABASE_USERNAME=${DB_USER}
       - DATABASE_PASSWORD=${DB_PASSWORD}
+      - CALIBRE_IMPORTER_PEER=10.5.0.52
       - API_DOCS_ENABLED=${API_DOCS_ENABLED}
       - DISK_TYPE=${DISK_TYPE}
       - BOOKDROP_METADATA_EXCLUDED_PROVIDERS=Amazon,GoodReads,Hardcover
@@ -58,8 +59,6 @@ services:
       - TZ=${TZ}
       - APP_PORT=8090
       - GRIMMORY_BASE_URL=http://grimmory:6060
-      - GRIMMORY_USERNAME=${GRIMMORY_USERNAME}
-      - GRIMMORY_PASSWORD=${GRIMMORY_PASSWORD}
       - GRIMMORY_LOW_SCORE_THRESHOLD=${GRIMMORY_LOW_SCORE_THRESHOLD}
       - GRIMMORY_HTTP_RETRY_ATTEMPTS=${GRIMMORY_HTTP_RETRY_ATTEMPTS:-3}
       - GRIMMORY_HTTP_RETRY_DELAY_SECONDS=${GRIMMORY_HTTP_RETRY_DELAY_SECONDS:-2}
@@ -77,6 +76,8 @@ services:
       - CONSOLIDATION_MANAGED=/sources/epub-managed
       - LLM_BOOK_SAMPLE_PAGES=${LLM_BOOK_SAMPLE_PAGES:-2}
       - REVIEW_QUEUE_PATH=/data/llm-review-queue.json
+    secrets:
+      - grimmory_importer_key
     ports:
       - "8090:8090"
     volumes:
@@ -136,3 +137,7 @@ networks:
       config:
         -
           subnet: 10.5.0.48/29
+
+secrets:
+  grimmory_importer_key:
+    file: ${GRIMMORY_IMPORTER_KEY_FILE:-/etc/core-grimmory/importer.key}

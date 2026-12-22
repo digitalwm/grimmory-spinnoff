@@ -13,8 +13,7 @@ from pathlib import Path
 
 
 GRIMMORY_BASE_URL = os.environ.get("GRIMMORY_BASE_URL", "http://grimmory:6060").rstrip("/")
-GRIMMORY_USERNAME = os.environ.get("GRIMMORY_USERNAME", "").strip()
-GRIMMORY_PASSWORD = os.environ.get("GRIMMORY_PASSWORD", "").strip()
+GRIMMORY_KEY_FILE = Path(os.environ.get("GRIMMORY_KEY_FILE", "/run/secrets/grimmory_importer_key"))
 GRIMMORY_LOW_SCORE_THRESHOLD = float(os.environ.get("GRIMMORY_LOW_SCORE_THRESHOLD", "30") or "30")
 GRIMMORY_PAGE_SIZE = int(os.environ.get("GRIMMORY_PAGE_SIZE", "200") or "200")
 GRIMMORY_HTTP_RETRY_ATTEMPTS = max(1, int(os.environ.get("GRIMMORY_HTTP_RETRY_ATTEMPTS", "3") or "3"))
@@ -69,7 +68,7 @@ class Suggestion:
 def config_status() -> Dict[str, object]:
     return {
         "grimmoryBaseUrl": GRIMMORY_BASE_URL,
-        "hasGrimmoryCredentials": bool(GRIMMORY_USERNAME and GRIMMORY_PASSWORD),
+        "hasGrimmoryCredentials": _require_grimmory_credentials() is None,
         "defaultLowScoreThreshold": GRIMMORY_LOW_SCORE_THRESHOLD,
         "grimmoryHttpRetryAttempts": GRIMMORY_HTTP_RETRY_ATTEMPTS,
         "grimmoryUpdateTimeoutSeconds": GRIMMORY_UPDATE_TIMEOUT_SECONDS,
@@ -78,6 +77,15 @@ def config_status() -> Dict[str, object]:
         "llmModel": LLM_MODEL,
         "llmRetryAttempts": LLM_RETRY_ATTEMPTS,
     }
+
+
+class _NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+# A machine key must never be forwarded to a proxy or redirect target.
+_direct = request.build_opener(request.ProxyHandler({}), _NoRedirect())
 
 
 def _http_json(
@@ -91,7 +99,9 @@ def _http_json(
     headers = {"Accept": "application/json"}
     payload = None
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        if not url.startswith(GRIMMORY_BASE_URL + "/api/v1/"):
+            raise ValueError("Unexpected importer destination")
+        headers["Authorization"] = f"Calibre {token}"
     if body is not None:
         payload = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -99,7 +109,7 @@ def _http_json(
     last_exc: Optional[BaseException] = None
     for attempt in range(1, GRIMMORY_HTTP_RETRY_ATTEMPTS + 1):
         try:
-            with request.urlopen(req, timeout=timeout) as resp:
+            with (_direct.open(req, timeout=timeout) if token else request.urlopen(req, timeout=timeout)) as resp:
                 raw = resp.read()
                 content_type = resp.headers.get("Content-Type", "")
             break
@@ -123,20 +133,18 @@ def _http_json(
 
 
 def _require_grimmory_credentials() -> Optional[Dict[str, object]]:
-    if GRIMMORY_USERNAME and GRIMMORY_PASSWORD:
-        return None
-    return {
-        "ok": False,
-        "message": "Set GRIMMORY_USERNAME and GRIMMORY_PASSWORD in the stack .env before using Grimmory repair.",
-    }
+    try:
+        _importer_key()
+    except (OSError, ValueError):
+        return {"ok": False, "message": "Configure a valid Grimmory importer key file."}
+    return None
 
 
-def _login() -> str:
-    payload = {"username": GRIMMORY_USERNAME, "password": GRIMMORY_PASSWORD}
-    data = _http_json("POST", f"{GRIMMORY_BASE_URL}/api/v1/auth/login", body=payload, timeout=20)
-    if not isinstance(data, dict) or "accessToken" not in data:
-        raise RuntimeError("Grimmory login did not return an access token")
-    return str(data["accessToken"])
+def _importer_key() -> str:
+    key = GRIMMORY_KEY_FILE.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[a-f0-9]{64}", key):
+        raise ValueError("Invalid Grimmory importer key")
+    return key
 
 
 def _iter_app_books(token: str):
@@ -472,7 +480,7 @@ def scan_library(
                 "candidateCount": 0,
             },
         )
-    token = _login()
+    token = _importer_key()
     exception_ids = _load_exception_book_ids()
     candidates = []
     low_score_count = 0
@@ -620,7 +628,7 @@ def update_book(book_id: int, proposed: Dict[str, object]) -> Dict[str, object]:
     if config_error:
         return config_error
 
-    token = _login()
+    token = _importer_key()
     payload = _build_update_payload(book_id, proposed)
     result = _http_json(
         "PUT",
@@ -641,7 +649,7 @@ def delete_books(book_ids: List[int]) -> Dict[str, object]:
     ids = sorted({int(book_id) for book_id in book_ids})
     if not ids:
         return {"ok": False, "message": "Select at least one book to delete."}
-    token = _login()
+    token = _importer_key()
     query = parse.urlencode({"ids": ",".join(str(book_id) for book_id in ids)})
     result = _http_json(
         "DELETE",
@@ -666,7 +674,7 @@ def refresh_fixed_books(book_ids: List[int]) -> Dict[str, object]:
     if not unique_ids:
         return {"ok": True, "message": "No updated books to refresh.", "bookIds": []}
 
-    token = _login()
+    token = _importer_key()
     result = _http_json(
         "POST",
         f"{GRIMMORY_BASE_URL}/api/v1/tasks/start",

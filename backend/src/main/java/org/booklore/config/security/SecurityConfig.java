@@ -2,6 +2,9 @@ package org.booklore.config.security;
 
 import org.booklore.config.security.filter.*;
 import org.booklore.config.security.service.OpdsUserDetailsService;
+import org.booklore.mapper.custom.BookLoreUserTransformer;
+import org.booklore.repository.UserRepository;
+import org.booklore.service.user.DefaultSettingInitializer;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.AllArgsConstructor;
@@ -256,7 +259,10 @@ public class SecurityConfig {
 
     @Bean
     @Order(10)
-    public SecurityFilterChain jwtApiSecurityChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain jwtApiSecurityChain(HttpSecurity http, UserRepository users,
+                                                     BookLoreUserTransformer transformer,
+                                                     DefaultSettingInitializer defaults) throws Exception {
+        var importer = new CalibreImporterFilter(env.getProperty("CALIBRE_IMPORTER_PEER", ""), users, transformer, defaults);
         var parser = new PathPatternParser();
         final List<PathPattern> matchPatterns = Stream.of(
                 "/api/**",
@@ -300,6 +306,7 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(importer, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(authenticationCheckFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

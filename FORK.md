@@ -201,12 +201,11 @@ cp deploy/spinnoff/.env.example .env
 mkdir -p data mariadb/config books bookdrop sources/epub sources/epub_clean sources/epub-managed/managed-library
 cp deploy/spinnoff/mariadb/custom.cnf mariadb/config/custom.cnf
 docker compose --project-directory . -f deploy/spinnoff/docker-compose.yml config --quiet
-docker compose --project-directory . -f deploy/spinnoff/docker-compose.yml up -d --build
+docker compose --project-directory . -f deploy/spinnoff/docker-compose.yml up -d --build mariadb grimmory
 ```
 
 The environment template sets `GRIMMORY_SOURCE=.` for this checkout layout. Grimmory
-is served on port 6060 and the importer on port 8090. Configure the importer's
-Grimmory credentials after creating the application account. The importer writes
+is served on port 6060 and the importer on port 8090. Create the administrator and library first, then enroll the importer as described below. The importer writes
 to its configured BookDrop and source-library mounts when import or consolidation
 operations are requested; select those paths deliberately.
 
@@ -218,6 +217,29 @@ match an existing database when reusing its persistent storage.
 `custom.cnf` sets the InnoDB buffer pool to 1 GiB. The tracked file is the deployment
 source; copy it to `mariadb/config/custom.cnf` when provisioning or updating the
 MariaDB configuration. Inspect live server variables after applying a change.
+
+## Authentication and importer enrollment
+
+Build both services from `main`. This branch includes the selected-page **Retry metadata lookup** action before **Import Metadata**, provider cooldowns, Open Library fallback, conflict review and server-side OIDC discovery. Keep the BookDrop component, service, localizations and backend from the same commit. Check the retry handler and run the BookDrop tests when updating the web bundle.
+
+Configure native OIDC with authorization code and S256 PKCE. Verify a fresh login as the existing administrator before enabling OIDC-only mode. In this fork that mode closes password and remote-header login even for administrators. The server discovers the configured issuer and returns the verified HTTPS authorization endpoint with one-time state. A browser on split DNS can navigate there without making a discovery fetch into the LAN.
+
+Back up the database and settings before enrollment. Use the actual library ID. The following fresh-install example uses library 1 and the default key file. The helper creates the key exclusively, refuses to print to a terminal and sends only the verifier and enrollment SQL through the pipe.
+
+```bash
+set -eo pipefail
+sudo install -d -m 0700 /etc/core-grimmory
+compose=(sudo docker compose --project-directory . -f deploy/spinnoff/docker-compose.yml)
+sudo python3 -IB deploy/spinnoff/importer-key.py --library 1 --file /etc/core-grimmory/importer.key |
+  "${compose[@]}" exec -T mariadb sh -c 'export MYSQL_PWD="$MYSQL_PASSWORD"; exec mariadb --skip-reconnect -u"$MYSQL_USER" "$MYSQL_DATABASE"'
+"${compose[@]}" up -d --build --no-deps calibre-importer
+```
+
+The importer receives the raw key through a read-only Compose secret. Remove the former admin username and password from the deployment environment. Keep the key and backups private. The service identity has a non-password verifier and no OIDC mapping. It can read the book list and details, edit metadata, request metadata refreshes for selected books and delete selected books. The API filter checks the key and direct peer address and rejects other routes. Keep `CALIBRE_IMPORTER_PEER` aligned with the importer's fixed address. No user JWT or refresh token is issued. Treat the importer interface and Docker network as privileged. The internal HTTP connection carries the key and the importer can delete books. Do not publish this interface to untrusted clients.
+
+An existing host should preserve its local Compose overrides, volume mappings and secret path. Verify the login, read-only importer list and detail requests, and BookDrop button order after deployment. Exercise writes on disposable data only. Keep the previous image pair and matching configuration for recovery.
+
+OpenAI Codex integrated the BookDrop branches, authored the OIDC and importer changes and tests, and updated the deployment guidance.
 
 ## Existing host layout
 

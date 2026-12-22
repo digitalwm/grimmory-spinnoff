@@ -1326,13 +1326,12 @@
       "error": "Failed to test OIDC connection."
     },
     "oidcOnly": {
+      "strictDescription": "Redirect everyone to the OIDC provider. Local and remote-header sign-in are disabled, including for administrators.",
+      "strictHint": "Verify administrator access through OIDC before enabling this setting.",
       "sectionTitle": "OIDC-Only Mode",
-      "sectionDesc": "When enabled, local login is hidden and users are automatically redirected to the OIDC provider. Admins can still access local login via /login?local=true.",
       "label": "OIDC-Only Mode",
       "enabled": "Enabled",
       "disabled": "Disabled",
-      "description": "Disable local login for all users and redirect to OIDC automatically. Admin users can still log in locally using the backdoor URL.",
-      "backdoorHint": "Admin backdoor: access /login?local=true to use local login.",
       "saved": "OIDC-only mode updated.",
       "error": "Failed to update OIDC-only mode."
     },

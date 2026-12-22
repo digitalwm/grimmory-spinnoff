@@ -353,7 +353,7 @@
           {{ t('oidcOnly.sectionTitle') }}
         </h3>
         <p class="section-description">
-          {{ t('oidcOnly.sectionDesc') }}
+          {{ t('oidcOnly.strictDescription') }}
         </p>
       </div>
 
@@ -367,14 +367,9 @@
               </span>
             </div>
             <p class="toggle-description">
-              {{ t('oidcOnly.description') }}
+              {{ t('oidcOnly.strictHint') }}
             </p>
-            @if (oidcForceOnlyMode) {
-              <p class="toggle-description" style="color: var(--p-yellow-500); margin-top: 0.4375rem;">
-                <i class="pi pi-exclamation-triangle" style="margin-right: 0.2188rem;"></i>
-                {{ t('oidcOnly.backdoorHint') }}
-              </p>
-            }
+
           </div>
           <p-toggleswitch
             [(ngModel)]="oidcForceOnlyMode"
